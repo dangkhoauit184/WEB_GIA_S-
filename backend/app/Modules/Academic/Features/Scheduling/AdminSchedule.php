@@ -22,6 +22,9 @@ final class AdminSchedule
         if(!$data['repeatCount'] || $data['repeatCount']>24 || $id!==null && $data['repeatCount']!==1) Input::fail('repeatCount');
         foreach(['phongHoc'=>50,'chuDeBaiHoc'=>255,'linkHoc'=>255] as $field=>$max) if(isset($data[$field]) && mb_strlen($data[$field])>$max) Input::fail($field);
         if(isset($data['linkHoc']) && $data['linkHoc']!=='' && !preg_match('~^https?://~i',$data['linkHoc'])) Input::fail('linkHoc');
+        if(!$data['isOnline'] && isset($data['phongHoc']) && in_array(mb_strtolower(trim($data['phongHoc'])),['online','google meet'],true)) {
+            throw new ApiException(400,'Buổi học Offline tại cơ sở không thể chọn phòng học Online.');
+        }
         if($data['troGiangId']===$data['userId']) Input::fail('troGiangId');
         $assistants=$data['troGiangIds']??($data['troGiangId']?[$data['troGiangId']]:[]);
         $data['troGiangIds']=[];

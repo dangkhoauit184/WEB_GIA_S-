@@ -95,7 +95,12 @@ final class SchedulingRepository
                 Store::execute('UPDATE buoi_hoc SET nguoi_huy_id=?,huy_luc=NOW() WHERE id=?',[$callerId,$id]);
             }
             Store::update('buoi_hoc','id',$id,$data,$map);
-            Store::recordAudit($callerId,'sua','buoi_hoc',$id,$before,Store::one('SELECT * FROM buoi_hoc WHERE id=?',[$id]));
+            $after=Store::one('SELECT * FROM buoi_hoc WHERE id=?',[$id]);
+            if($before && $after && ($before['ngay']!==$after['ngay'] || $before['gio_bat_dau']!==$after['gio_bat_dau'] || $before['gio_ket_thuc']!==$after['gio_ket_thuc'])) {
+                Store::execute("UPDATE phan_cong_buoi_hoc SET gio_lich_bat_dau=?, gio_lich_ket_thuc=? WHERE buoi_hoc_id=? AND trang_thai<>'da_go' AND checkin_luc IS NULL",
+                    [$after['ngay'].' '.$after['gio_bat_dau'], $after['ngay'].' '.$after['gio_ket_thuc'], $id]);
+            }
+            Store::recordAudit($callerId,'sua','buoi_hoc',$id,$before,$after);
         });
     }
 

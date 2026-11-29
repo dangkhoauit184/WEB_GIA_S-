@@ -7,9 +7,11 @@ window.Admin = (() => {
   let token = null;
   let user = null;
   let renderVersion = 0;
+  let screenController = null;
   let toastTimer;
   let period = new Date().toLocaleDateString('sv-SE').slice(0, 7);
   const $ = id => document.getElementById(id);
+  const isAbortError = error => Boolean(error && error.name === 'AbortError');
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[char]);
   const money = value => new Intl.NumberFormat('vi-VN', { style:'currency', currency:'VND', maximumFractionDigits:0 }).format(Number(value || 0));
   const date = value => window.ECDate ? window.ECDate.dateTime(value) : (value ? String(value).replace('T', ' ').slice(0, 19) : '—');
@@ -27,6 +29,8 @@ window.Admin = (() => {
     token = null;
     user = null;
     renderVersion++;
+    screenController?.abort();
+    screenController = null;
     $('admin-workspace').hidden = true;
     $('admin-content').replaceChildren();
     document.querySelectorAll('.modal-ov.show').forEach(modal => modal.classList.remove('show'));
@@ -36,19 +40,25 @@ window.Admin = (() => {
     window.location.replace(AppConfig.AUTH_PAGE + (loggedOut ? '?loggedOut=1' : ''));
   }
 
-  async function api(path, method = 'GET', body) {
+  async function api(path, method = 'GET', body, options = {}) {
     let response;
+    const verb = String(method || 'GET').toUpperCase();
+    const signal = options && 'signal' in options
+      ? options.signal
+      : (verb === 'GET' ? screenController?.signal : undefined);
     try {
       response = await fetch(path, {
-        method,
+        method: verb,
         credentials: 'same-origin',
+        ...(signal ? { signal } : {}),
         headers: {
           'X-Requested-With': 'XMLHttpRequest',
           ...(body instanceof FormData ? {} : {'Content-Type':'application/json'}),
         },
         ...(body === undefined ? {} : { body:body instanceof FormData ? body : JSON.stringify(body) })
       });
-    } catch {
+    } catch (error) {
+      if (isAbortError(error)) throw error;
       throw new Error('Không kết nối được máy chủ. Vui lòng kiểm tra kết nối rồi thử lại.');
     }
     const result = await response.json().catch(() => null);
@@ -58,6 +68,7 @@ window.Admin = (() => {
     if (!response.ok || !result?.success) {
       const error = new Error(result?.message || 'Không xử lý được yêu cầu.');
       error.code = result?.code;
+      error.status = response.status;
       throw error;
     }
     return result.data;
@@ -94,7 +105,7 @@ window.Admin = (() => {
   async function busy(button, work) {
     if (button.disabled) return;
     button.disabled = true;
-    try { await work(); } catch (error) { notify(error.message, true); }
+    try { await work(); } catch (error) { if (!isAbortError(error)) notify(error.message, true); }
     finally { button.disabled = false; }
   }
 
@@ -245,6 +256,8 @@ window.Admin = (() => {
     const name = currentScreen();
     const handler = screens[name];
     if (!handler) { location.hash = `/${admissionsPortal ? 'staff' : 'admin'}/${defaultScreen}`; return; }
+    screenController?.abort();
+    screenController = new AbortController();
     const version = ++renderVersion;
     $('admin-content').innerHTML = '<div class="card admin-empty" role="status">Đang tải dữ liệu…</div>';
     document.querySelectorAll('[data-screen]').forEach(link => {
@@ -263,7 +276,7 @@ window.Admin = (() => {
       page.bind?.();
       document.querySelectorAll('[data-period-picker]').forEach(el => mountPeriodPicker(el.dataset.periodPicker));
     } catch (error) {
-      if (version !== renderVersion || !user) return;
+      if (isAbortError(error) || version !== renderVersion || !user) return;
       $('admin-content').innerHTML = `<div class="card"><h2>Không tải được dữ liệu</h2><p class="form-error" role="alert">${esc(error.message)}</p><button class="btn" id="admin-retry">Thử lại</button></div>`;
       $('admin-retry').addEventListener('click', render);
     }
@@ -311,7 +324,7 @@ window.Admin = (() => {
     else reset();
   });
 
-  return { $, esc, money, date, query, api, heading, table, tag, button, kpi, emptyRow, actions, options, pager, bindPager, busy,
+  return { $, esc, money, date, query, api, isAbortError, heading, table, tag, button, kpi, emptyRow, actions, options, pager, bindPager, busy,
     notify, dialog, formDialog, confirmDialog, mountPeriodPicker, logout, render, currentScreen, view:name => window.AdminViews[name],
     get period() { return period; }, set period(value) { period = value; },
     register:(name, handler) => { screens[name] = handler; }, get user() { return user; } };

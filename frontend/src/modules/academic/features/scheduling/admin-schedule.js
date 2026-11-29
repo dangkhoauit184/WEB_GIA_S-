@@ -243,15 +243,22 @@ function calGoToday(cid, role){
   refreshActiveCalendars();
 }
 
+function isVirtualRoomName(name){
+  return /^(online|google\s*meet)$/i.test(String(name||'').trim());
+}
 function setSfOnlineMode(isOnline){
   document.getElementById('sfBtnOffline').classList.toggle('on', !isOnline);
   document.getElementById('sfBtnOnline').classList.toggle('on', isOnline);
   document.getElementById('sfOfflineFields').style.display = isOnline ? 'none' : 'flex';
   document.getElementById('sfOnlineFields').style.display = isOnline ? 'block' : 'none';
+  if(!isOnline){
+    const roomSel=document.getElementById('sfRoomSelect');
+    if(roomSel && isVirtualRoomName(roomSel.value)) roomSel.value='';
+  }
 }
 
 var calendarStaff=[], calendarCampuses=[], calendarRooms=[];
-var editingSessionId=null, selectedSessionId=null, makeupOriginId=null, calendarRequestVersion=0;
+var editingSessionId=null, selectedSessionId=null, makeupOriginId=null, calendarRequestVersion=0, calendarAbortController=null;
 const CLASS_TYPE_LABELS={kem_1_1:'Kèm 1:1',kem_1_2:'Kèm 1:2',nhom:'Lớp nhóm'};
 const SESSION_STATUS_LABELS={upcoming:'Sắp diễn ra',completed:'Đã hoàn thành',makeup:'Buổi học bù',cancelled:'Đã hủy / Đổi lịch'};
 const SESSION_STATUS_TONES={upcoming:'i',completed:'ok',makeup:'purple',cancelled:'r'};
@@ -282,15 +289,20 @@ function calendarOptions(key) {
 async function loadAdminCalendar() {
   const staffScope=Admin.currentScreen().startsWith('staff-');
   currentPortal=staffScope?'staff':'admin';
+  calendarAbortController?.abort();
+  calendarAbortController=new AbortController();
+  const signal=calendarAbortController.signal;
   const version=++calendarRequestVersion;
   const start=formatYMD(getMonday(new Date(calCurrentDate.getFullYear(),calCurrentDate.getMonth(),1)));
   const end=formatYMD(addDays(new Date(calCurrentDate.getFullYear(),calCurrentDate.getMonth()+1,1),7));
   const [sessions,classes,staff,campuses,rooms]=await Promise.all([
-    Admin.api('/api/academic/scheduling/sessions?'+Admin.query({tuNgay:start,denNgay:end})),
-    Admin.api('/api/academic/classes'),Admin.api(staffScope?'/api/academic/academic-affairs/people':'/api/administration/staff'),
-    Admin.api('/api/administration/catalog/campuses'),Admin.api(staffScope?'/api/academic/academic-affairs/rooms':'/api/administration/catalog/rooms')
+    Admin.api('/api/academic/scheduling/sessions?'+Admin.query({tuNgay:start,denNgay:end}),'GET',undefined,{ signal }),
+    Admin.api('/api/academic/classes','GET',undefined,{ signal }),
+    Admin.api(staffScope?'/api/academic/academic-affairs/people':'/api/administration/staff','GET',undefined,{ signal }),
+    Admin.api('/api/administration/catalog/campuses','GET',undefined,{ signal }),
+    Admin.api(staffScope?'/api/academic/academic-affairs/rooms':'/api/administration/catalog/rooms','GET',undefined,{ signal })
   ]);
-  if(version!==calendarRequestVersion || !['admin-schedule','staff-schedule','staff-classes','staff-approve','staff-dash'].includes(Admin.currentScreen()))return false;
+  if(signal.aborted || version!==calendarRequestVersion || !['admin-schedule','staff-schedule','staff-classes','staff-approve','staff-dash'].includes(Admin.currentScreen()))return false;
   calendarStaff=staff;calendarCampuses=campuses;calendarRooms=rooms;
   CLASSES=classes.map(row=>({...row,code:row.maLop,name:row.tenLop,subject:row.tenMonHoc,studentIds:[]}));
   SESSIONS=sessions.map(row=>{
@@ -314,7 +326,7 @@ async function refreshActiveCalendars() {
     if(loaded&&document.getElementById('adminCalContainer'))renderSharedCalendar('adminCalContainer','admin');
     if(loaded&&document.getElementById('staffCalContainer'))renderSharedCalendar('staffCalContainer','staff');
     if(loaded&&Admin.currentScreen()==='staff-approve')Admin.render();
-  } catch(error){toast(error.message,'err');}
+  } catch(error){if(!Admin.isAbortError(error)) toast(error.message,'err');}
 }
 function openSessionDetail(id) {
   const session=SESSIONS.find(row=>row.id===id);
@@ -361,7 +373,8 @@ function openSessionForm(id){
   }).join('');
   document.getElementById('sfTaSelect').innerHTML='<option value="">Không phân công</option>'+calendarStaff.filter(item=>item.nhanSuId&&item.status==='active'&&item.phanLoai.includes('tro_giang')).map(item=>`<option value="${item.userId}">${Admin.esc(item.hoTen)}</option>`).join('');
   document.getElementById('sfBranchSelect').innerHTML='<option value="">Tại nhà học viên</option>'+calendarCampuses.filter(item=>item.isActive).map(item=>`<option value="${item.id}">${Admin.esc(item.tenCoSo)}</option>`).join('');
-  document.getElementById('sfRoomSelect').innerHTML='<option value="">Chưa chọn phòng</option>'+calendarRooms.map(item=>`<option value="${Admin.esc(item.ten)}">${Admin.esc(item.ten)}</option>`).join('');
+  const physicalRooms=calendarRooms.filter(item=>item?.ten && !isVirtualRoomName(item.ten));
+  document.getElementById('sfRoomSelect').innerHTML='<option value="">Chưa chọn phòng</option>'+physicalRooms.map(item=>`<option value="${Admin.esc(item.ten)}">${Admin.esc(item.ten)}</option>`).join('');
   document.getElementById('sfCampusEmpty').style.display=calendarCampuses.some(item=>item.isActive)?'none':'block';
   onSfClassChanged();
   document.getElementById('sfDate').value=row?.date||(/^\d{4}-\d{2}-\d{2}$/.test(id||'')?id:formatYMD(calCurrentDate));
@@ -378,8 +391,8 @@ function openSessionForm(id){
     document.getElementById('sfTeacherSelect').value=String(row.nguoiDayChinhUserId);
     document.getElementById('sfTaSelect').value=String(row._assistantIds[0]||'');
     document.getElementById('sfBranchSelect').value=String(row.coSoId||'');
-    if(row.room&&!calendarRooms.some(item=>item.ten===row.room))document.getElementById('sfRoomSelect').insertAdjacentHTML('beforeend',`<option value="${Admin.esc(row.room)}">${Admin.esc(row.room)}</option>`);
-    document.getElementById('sfRoomSelect').value=row.room;
+    if(row.room && !isVirtualRoomName(row.room) && !physicalRooms.some(item=>item.ten===row.room))document.getElementById('sfRoomSelect').insertAdjacentHTML('beforeend',`<option value="${Admin.esc(row.room)}">${Admin.esc(row.room)}</option>`);
+    document.getElementById('sfRoomSelect').value=isVirtualRoomName(row.room)?'':(row.room||'');
     document.getElementById('sfOnlineLink').value=row.onlineLink;
     setSfOnlineMode(row.isOnline);
   }
@@ -394,7 +407,7 @@ async function onSfClassChanged(){
   document.getElementById('sfTeacherSelect').value=String(person?.userId||'');
   syncStaffTutorGuard(cls);
   document.getElementById('sfBranchSelect').value=String(cls.coSoId||'');
-  document.getElementById('sfRoomSelect').value=cls.phongHoc||'';
+  document.getElementById('sfRoomSelect').value=isVirtualRoomName(cls.phongHoc)?'':(cls.phongHoc||'');
   document.getElementById('sfOnlineLink').value=cls.linkHoc||'';
   setSfOnlineMode(cls.hinhThuc==='online');
   checkSfConflicts();
