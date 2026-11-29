@@ -30,7 +30,7 @@
   const timeRange = r => `${String(r.gioBatDau || '').slice(0, 5)}–${String(r.gioKetThuc || '').slice(0, 5)}`;
 
   // ── 1. Admin Dashboard ──
-  const dashState = { month: currentMonthVN(), version: 0, email: null };
+  const dashState = { month: currentMonthVN(), version: 0, email: null, controller: null };
 
   function appendEmailAlert() {
     const box = Admin.$('adminPendingWork');
@@ -118,13 +118,17 @@
   }
 
   async function reloadDashboardMonth(month) {
+    dashState.controller?.abort();
+    dashState.controller = new AbortController();
+    const signal = dashState.controller.signal;
     const version = ++dashState.version;
     dashState.month = month;
     try {
-      const data = await Admin.api(`/api/reporting/dashboard?${Admin.query({ month })}`);
-      if (version !== dashState.version || !Admin.$('adminDashStats')) return;
+      const data = await Admin.api(`/api/reporting/dashboard?${Admin.query({ month })}`, 'GET', undefined, { signal });
+      if (signal.aborted || version !== dashState.version || !Admin.$('adminDashStats')) return;
       renderDashboardPayload(data);
     } catch (error) {
+      if (Admin.isAbortError(error)) return;
       if (version === dashState.version) Admin.notify(error.message, true);
     }
   }
@@ -223,6 +227,7 @@
     allExpanded: false,
     version: 0,
     loadTimer: null,
+    controller: null,
   };
 
   // ── Visual Helpers: KPI, SVG Donut Chart, Trend Bar Chart ──
@@ -1034,16 +1039,19 @@
       setBanner('Khoảng ngày chưa hợp lệ: “Từ ngày” phải trước hoặc bằng “Đến ngày”.', true);
       return;
     }
+    rptState.controller?.abort();
+    rptState.controller = new AbortController();
+    const signal = rptState.controller.signal;
     const version = ++rptState.version;
     setBanner('');
     document.querySelector('.rpt-page')?.classList.add('is-loading');
     try {
-      const data = await Admin.api(`/api/reporting/dashboard/reports/${rptState.tab}?${currentQueryParams()}`);
-      if (version !== rptState.version || !Admin.$('rptSummaryTable')) return;
+      const data = await Admin.api(`/api/reporting/dashboard/reports/${rptState.tab}?${currentQueryParams()}`, 'GET', undefined, { signal });
+      if (signal.aborted || version !== rptState.version || !Admin.$('rptSummaryTable')) return;
       rptState.lastData = data;
       renderReportData(data);
     } catch (error) {
-      if (version !== rptState.version || !Admin.$('rptSummaryTable')) return;
+      if (Admin.isAbortError(error) || version !== rptState.version || !Admin.$('rptSummaryTable')) return;
       rptState.lastData = null;
       rptState.lastView = null;
       setBanner(`${Admin.esc(error.message)} <button type="button" class="btn sm" id="rptRetryBtn">Thử lại</button>`, true);

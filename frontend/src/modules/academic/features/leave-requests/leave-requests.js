@@ -24,8 +24,11 @@ window.AdminClassLeave = {
       if (filter === 'doi_lich') return row.doiTuong !== 'hoc_vien';
       return true;
     });
-    const rows = list.map(row => `<tr>
-      <td><b class="code-short">#${row.id}</b><br>${Admin.tag(row.doiTuong === 'hoc_vien' ? 'Nghỉ HV' : 'Đổi lịch GV', row.doiTuong === 'hoc_vien' ? 'i' : 'purple')}</td>
+    const rows = list.map(row => {
+      const typeLabel = row.doiTuong === 'hoc_vien' ? 'Nghỉ HV' : (row.doiTuong === 'tro_giang' ? 'Đổi giờ / Bận TG' : 'Đổi lịch GV');
+      const typeTone = row.doiTuong === 'hoc_vien' ? 'i' : (row.doiTuong === 'tro_giang' ? 'w' : 'purple');
+      return `<tr>
+      <td><b class="code-short">#${row.id}</b><br>${Admin.tag(typeLabel, typeTone)}</td>
       <td><b>${Admin.esc(row.nguoiGui)}</b>${row.tenHocVien ? `<br><small>HV: ${Admin.esc(row.tenHocVien)}</small>` : ''}</td>
       <td><b>${Admin.esc(row.maLop)}</b><br><small>${Admin.esc(Admin.date(row.ngay) + ' ' + row.gioBatDau.slice(0, 5))}</small></td>
       <td><span class="clamp-2" title="${Admin.esc(row.lyDo || '')}">${Admin.esc(row.lyDo)}</span>${row.lyDoTuChoi ? `<br><small style="color:var(--err)">Từ chối: ${Admin.esc(row.lyDoTuChoi)}</small>` : ''}</td>
@@ -33,17 +36,25 @@ window.AdminClassLeave = {
       <td class="act-col">${row.trangThai === 'cho_duyet' && StaffUI.can('VanHanhBuoiHoc', 'edit')
         ? `<div class="act-row">${Admin.button('Duyệt', 'approve-personal', row.id, 'p')}${Admin.button('Từ chối', 'reject-personal', row.id, 'danger')}</div>`
         : '—'}</td>
-    </tr>`);
+    </tr>`;
+    });
     StaffUI.rows('staffApproveBody', 6, rows, 'Không có đơn phù hợp bộ lọc.');
     Admin.$('staffApproveBody').querySelectorAll('[data-action]').forEach(button => button.addEventListener('click', () => {
       const rejected = button.dataset.action === 'reject-personal';
+      const target = requests.find(item => String(item.id) === String(button.dataset.id));
+      const isMainReschedule = !rejected && target?.doiTuong === 'day_chinh' && /^\[Đổi lịch\]/.test(String(target?.lyDo || ''));
+      const fields = rejected
+        ? [{ name:'lyDoTuChoi', label:'Lý do từ chối', required:true, maxLength:255 }]
+        : (isMainReschedule
+          ? [{ name:'summary', type:'summary', label:'Duyệt đơn sẽ tự động cập nhật ngày/giờ ca học theo khung giờ giáo viên đề xuất, đồng bộ lại mốc tính công và gửi thông báo cho giáo viên, trợ giảng và phụ huynh.', disabled:true }]
+          : []);
       Admin.formDialog({
-        title: rejected ? 'Từ chối đơn nghỉ / đổi lịch' : 'Duyệt đơn nghỉ cá nhân / đổi lịch',
-        fields: rejected ? [{ name:'lyDoTuChoi', label:'Lý do từ chối', required:true, maxLength:255 }] : [],
+        title: rejected ? 'Từ chối đơn nghỉ / đổi lịch' : (isMainReschedule ? 'Duyệt & áp dụng lịch đổi ca dạy' : 'Duyệt đơn nghỉ cá nhân / đổi lịch'),
+        fields,
         submit: 'Xác nhận',
         onSubmit: async body => {
-          await Admin.api(`/api/academic/leave-requests/personal/${button.dataset.id}/decide`, 'POST', { trangThai: rejected ? 'tu_choi' : 'da_duyet', ...body });
-          toast('Đã xử lý đơn và gửi thông báo cho người gửi.', 'ok');
+          await Admin.api(`/api/academic/leave-requests/personal/${button.dataset.id}/decide`, 'POST', { trangThai: rejected ? 'tu_choi' : 'da_duyet', ...(rejected ? { lyDoTuChoi: body.lyDoTuChoi } : {}) });
+          toast(isMainReschedule ? 'Đã duyệt đơn, cập nhật lịch ca học mới và gửi thông báo.' : 'Đã xử lý đơn và gửi thông báo cho người gửi.', 'ok');
           Admin.render();
         }
       });

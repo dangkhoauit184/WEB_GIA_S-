@@ -49,7 +49,7 @@ final class ParentsService
     public static function parentUser(): array
     {
         $user = Access::user();
-        if (!in_array($user['role'] ?? '', ['PHU_HUYNH', 'ADMIN'], true)) {
+        if (($user['role'] ?? '') !== 'PHU_HUYNH') {
             Access::forbidden();
         }
         return $user;

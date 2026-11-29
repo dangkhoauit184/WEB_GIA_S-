@@ -551,6 +551,47 @@ try {
     check(http('/api/academic/scheduling/sessions/'.$academicId,'DELETE',[],$staffToken)[0]===409,'session with coursework cannot be deleted');
     check(http('/api/academic/scheduling/sessions/'.$sessionId,'DELETE',[],$token)[0]===409,'completed lesson remains protected for Admin too');
 
+    // Regression tests for logic audit fixes (2026-11-29):
+    // 1. Virtual room labels ("Online", "Google Meet") excluded from physical room catalog & Offline schedule.
+    check(http($catalog.'/rooms','POST',['ten'=>'Online'],$token)[0]===400,'physical room catalog rejects Online label');
+    check(http($catalog.'/rooms','POST',['ten'=>'Google Meet'],$token)[0]===400,'physical room catalog rejects Google Meet label');
+    $onlineOnlyDate=(new DateTimeImmutable($academicDate))->modify('+7 days')->format('Y-m-d');
+    requestOk('/api/academic/scheduling/operations-sessions','POST',array_replace($deleteBody,['ngay'=>$onlineOnlyDate,'isOnline'=>true,'phongHoc'=>null,'coSoId'=>null]),$staffToken,201);
+    $roomNames=array_map(fn($r)=>mb_strtolower(trim((string)$r['ten'])),requestOk($catalog.'/rooms','GET',null,$token));
+    check(!in_array('online',$roomNames,true)&&!in_array('google meet',$roomNames,true),'room catalog hides Online/Google Meet used by online sessions');
+    check(http('/api/academic/scheduling/operations-sessions','POST',array_replace($deleteBody,['ngay'=>(new DateTimeImmutable($onlineOnlyDate))->modify('+7 days')->format('Y-m-d'),'isOnline'=>false,'phongHoc'=>'Online']),$staffToken)[0]===400,'offline session rejects Online room label');
+
+    // 2. Personal makeup on an upcoming session does NOT block check-in/updates on the original class session.
+    $origDate=(new DateTimeImmutable($onlineOnlyDate))->modify('+14 days')->format('Y-m-d');
+    $origForMakeup=requestOk('/api/academic/scheduling/operations-sessions','POST',array_replace($deleteBody,['ngay'=>$origDate,'phongHoc'=>'P-MK-'.$suffix]),$staffToken,201)['ids'][0];
+    $makeupForOrigDate=(new DateTimeImmutable($origDate))->modify('+7 days')->format('Y-m-d');
+    requestOk('/api/academic/scheduling/operations-sessions','POST',array_replace($deleteBody,[
+        'ngay'=>$makeupForOrigDate,'loai'=>'bu','phamViBu'=>'ca_nhan','buoiGocId'=>$origForMakeup,
+        'hocVienIds'=>[$staffStudent['id']],'ghiChuBu'=>'Bù cá nhân kiểm thử check-in'
+    ]),$staffToken,201);
+    $origCheckin=requestOk('/api/academic/attendance/sessions/'.$origForMakeup.'/checkin','POST',[],$intakeTeacher2Token);
+    check($origCheckin['trangThai']==='dang_day'&&$origCheckin['checkinLuc']!==null,'original session with personal makeup still allows teacher check-in');
+
+    // 3. Approving a main teacher reschedule request updates buoi_hoc + phan_cong_buoi_hoc schedule snapshot atomically.
+    $reschedDate=(new DateTimeImmutable($makeupForOrigDate))->modify('+7 days')->format('Y-m-d');
+    $reschedNewDate=(new DateTimeImmutable($reschedDate))->modify('+2 days')->format('Y-m-d');
+    $reschedSession=requestOk('/api/academic/scheduling/operations-sessions','POST',array_replace($deleteBody,['ngay'=>$reschedDate,'gioBatDau'=>'18:00','gioKetThuc'=>'20:00','phongHoc'=>'P-RS-'.$suffix]),$staffToken,201)['ids'][0];
+    $reschedReq=requestOk('/api/academic/attendance/requests','POST',[
+        'loai'=>'doi_lich','buoiHocId'=>$reschedSession,'lyDo'=>'Đổi lịch sang chiều',
+        'ngayMoi'=>$reschedNewDate,'gioBatDau'=>'14:00','gioKetThuc'=>'16:00'
+    ],$intakeTeacher2Token,201);
+    requestOk('/api/academic/leave-requests/personal/'.$reschedReq['id'].'/decide','POST',['trangThai'=>'da_duyet'],$staffToken);
+    $reschedAfter=Store::one('SELECT ngay,gio_bat_dau,gio_ket_thuc FROM buoi_hoc WHERE id=?',[$reschedSession]);
+    check($reschedAfter['ngay']===$reschedNewDate&&$reschedAfter['gio_bat_dau']==='14:00:00'&&$reschedAfter['gio_ket_thuc']==='16:00:00','approving teacher reschedule request updates buoi_hoc date and time');
+    $reschedPc=Store::one("SELECT gio_lich_bat_dau,gio_lich_ket_thuc FROM phan_cong_buoi_hoc WHERE buoi_hoc_id=? AND trang_thai<>'da_go'",[$reschedSession]);
+    check($reschedPc['gio_lich_bat_dau']===$reschedNewDate.' 14:00:00'&&$reschedPc['gio_lich_ket_thuc']===$reschedNewDate.' 16:00:00','approving teacher reschedule refreshes assignment schedule snapshot');
+    check(Store::one("SELECT id FROM thong_bao WHERE doi_tuong_loai='buoi_hoc' AND doi_tuong_id=? AND loai='doi_lich' AND user_id=?",[$reschedSession,$staffParent['userId']])!==null,'reschedule approval notifies enrolled parents');
+
+    // 4. Parent-only course enrollment & portal endpoints reject Admin and Staff roles (403).
+    check(http('/api/people/parents/portal','GET',null,$token)[0]===403,'admin cannot access parent-only portal endpoint');
+    check(http('/api/people/parents/enrollments','POST',['khoaHocId'=>$activeCourse['id'],'hoTenHocVien'=>'Admin không được đăng ký'],$token)[0]===403,'admin cannot self-enroll through parent course endpoint');
+    check(http('/api/people/parents/enrollments','POST',['khoaHocId'=>$activeCourse['id'],'hoTenHocVien'=>'Staff không được đăng ký'],$staffToken)[0]===403,'staff cannot self-enroll through parent course endpoint');
+
     echo "PASS: $assertions administration HTTP/MySQL assertions.\n";
 } catch(\Throwable $error) { fwrite(STDERR,$error->getMessage()."\n");$failed=true; }
 finally { if(is_resource($server)) { proc_terminate($server);proc_close($server); } }

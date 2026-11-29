@@ -638,7 +638,10 @@
         (row.baiTap ? item("Tài liệu / Bài tập xem trước", esc(row.baiTap)) : "") +
         (row.ghiChuTaiLieu ? item("Hướng dẫn chuẩn bị", `<span class="parent-body-copy">${esc(row.ghiChuTaiLieu)}</span>`) : "") +
         item("Chuyên cần", esc(note?.attend || "Chưa điểm danh"));
-      const actions = row.canLeave
+      const canRequestLeave = availableSessions(childId).some(
+        (s) => String(s.buoiHocId) === String(row.buoiHocId),
+      );
+      const actions = canRequestLeave
         ? button("Gửi đơn xin nghỉ", "leave-session", row.buoiHocId, "warn")
         : "";
       openDialog(

@@ -58,6 +58,10 @@ const HttpService = {
 
       return resData;
     } catch (error) {
+      // Request chủ động bị hủy bởi AbortController (chuyển tab / gõ lọc mới)
+      if (error && error.name === 'AbortError') {
+        throw error;
+      }
       // Bắt lỗi kết nối khi Backend chưa khởi động (chưa có Docker/PHP)
       if (error.name === 'TypeError' && error.message.includes('fetch')) {
         console.warn('[HttpService] Không thể kết nối tới máy chủ backend:', url);
@@ -65,6 +69,10 @@ const HttpService = {
       }
       throw error;
     }
+  },
+
+  isAbortError(error) {
+    return Boolean(error && error.name === 'AbortError');
   },
 
   get(endpoint, options = {}) {
