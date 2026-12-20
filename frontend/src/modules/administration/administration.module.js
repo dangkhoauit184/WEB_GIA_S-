@@ -324,6 +324,9 @@ window.Admin = (() => {
             if (jump.searchKey === 'staffSearchInput') window.renderStaff?.();
           }
         }
+        if (jump.tab) {
+          document.querySelector(`[data-cat-tab="${jump.tab}"]`)?.click();
+        }
         if (jump.scrollTo) {
           requestAnimationFrame(() => {
             const target = $(jump.scrollTo);
@@ -384,8 +387,8 @@ window.Admin = (() => {
     if (!screen) return;
     if (opts.searchKey && opts.searchQuery && ['stuBody', 'parentsTableBody'].includes(opts.searchKey)) {
       window.StaffUI?.setSearch?.(opts.searchKey, opts.searchQuery);
-    } else if ((opts.searchKey && opts.searchQuery) || opts.scrollTo) {
-      pendingJump = { screen, searchKey: opts.searchKey || null, searchQuery: opts.searchQuery || '', scrollTo: opts.scrollTo || null };
+    } else if ((opts.searchKey && opts.searchQuery) || opts.scrollTo || opts.tab) {
+      pendingJump = { screen, searchKey: opts.searchKey || null, searchQuery: opts.searchQuery || '', scrollTo: opts.scrollTo || null, tab: opts.tab || null };
     }
     window.showS(screen);
   }
@@ -406,7 +409,7 @@ window.setPortal = (role, focus, screen) => {
   if (role === 'admin' && Admin.user?.role === 'ADMIN' && document.body.dataset.portal !== 'admissions') showS(screen || 'admin-dash');
   else if (role === 'staff' && Admin.user?.role === 'ADMIN') showS('staff-intake');
   else if (role === 'admin' && Admin.user?.role === 'ADMIN') location.href = `/admin#/admin/${screen || 'admin-dash'}`;
-  else toast('Chọn cổng bằng tài khoản đúng vai trò khi đăng nhập. Các cổng khác do thành viên phụ trách triển khai.', 'info');
+  else toast('Vui lòng đăng nhập bằng tài khoản đúng vai trò.', 'info');
 };
 window.toggleUserDropdown = () => {
   const open = document.getElementById('userDropdown').classList.toggle('show');
@@ -491,7 +494,7 @@ Admin.actions({
   'set-portal': el => window.setPortal(el.dataset.portal, true, el.dataset.screen),
   'change-payroll-month': el => window.changePayrollMonth?.(el.value),
   'show-toast': el => window.toast(el.dataset.msg || '', el.dataset.tone || 'info'),
-  'open-email-queue': () => Admin.jumpTo('admin-catalog', { scrollTo: 'adminEmailQueueCard' }),
+  'open-email-queue': () => Admin.jumpTo('admin-catalog', { tab: 'email' }),
   'open-cmdk': () => window.ECCmdK?.open(),
 });
 
@@ -513,7 +516,7 @@ window.ECCmdK = (() => {
       list.push({ group: 'Màn hình chức năng', typeLabel: 'Màn hình', title, subtitle: `Chuyển tới ${title}`, screen, searchKey: null, searchQuery: null, scrollTo: null });
     });
     if (Admin.user?.role === 'ADMIN' && document.body.dataset.portal !== 'admissions') {
-      list.push({ group: 'Màn hình chức năng', typeLabel: 'Email Worker', title: 'Hàng đợi Email & Nhắc lịch tự động', subtitle: 'Theo dõi trạng thái & bấm gửi email ngay', screen: 'admin-catalog', searchKey: null, searchQuery: null, scrollTo: 'adminEmailQueueCard' });
+      list.push({ group: 'Màn hình chức năng', typeLabel: 'Email', title: 'Hàng đợi Email & Nhắc lịch', subtitle: 'Theo dõi trạng thái và gửi email thông báo', screen: 'admin-catalog', searchKey: null, searchQuery: null, scrollTo: null, tab: 'email' });
     }
     return list;
   }
@@ -570,7 +573,7 @@ window.ECCmdK = (() => {
     const item = items[idx];
     if (!item?.screen) return;
     close();
-    Admin.jumpTo(item.screen, { searchKey: item.searchKey, searchQuery: item.searchQuery, scrollTo: item.scrollTo });
+    Admin.jumpTo(item.screen, { searchKey: item.searchKey, searchQuery: item.searchQuery, scrollTo: item.scrollTo, tab: item.tab });
   }
 
   function triggerSearch(raw) {

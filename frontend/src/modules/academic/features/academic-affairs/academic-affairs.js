@@ -112,11 +112,11 @@ StaffUI.register('staff-dash', 'Tổng quan công việc Giáo vụ', () => Admi
   Admin.$('stMakeupCount').textContent = data.makeups;
   Admin.$('stInvoiceCount').textContent = data.invoices.length;
   const tasks = [
-    ...data.requests.items.map(row => [row.maYc+' · '+(row.tenHocVien || row.hoTenLienHe || 'Khách tư vấn'), 'Ghép người dạy', 'staff-intake']),
-    ...data.leave.map(row => [`Đơn nghỉ #${row.id} · ${row.hoTen} · ${row.maLop}`, 'Duyệt đơn', 'staff-approve']),
-    ...data.invoices.slice(0, 5).map(row => [`${row.maHd} · ${row.tenHocVien} · ${row.trangThai === 'nhap' ? 'Chờ phát hành' : 'Còn '+Admin.money(Number(row.phaiThu)-Number(row.daThu))}`, 'Xem hóa đơn', 'staff-billing'])
+    ...data.requests.items.slice(0, 6).map(row => ['Tuyển sinh', 'w', row.maYc + ' · ' + (row.tenHocVien || row.hoTenLienHe || 'Khách tư vấn'), 'Ghép GV', 'staff-intake']),
+    ...data.leave.slice(0, 6).map(row => ['Đơn nghỉ', 'i', `#${row.id} · ${row.hoTen} · ${row.maLop}`, 'Duyệt đơn', 'staff-approve']),
+    ...data.invoices.slice(0, 6).map(row => ['Hóa đơn', 'r', `${row.maHd} · ${row.tenHocVien} · ${row.trangThai === 'nhap' ? 'Chờ phát hành' : 'Còn ' + Admin.money(Number(row.phaiThu) - Number(row.daThu))}`, 'Xem HĐ', 'staff-billing'])
   ];
-  Admin.$('staffTaskList').innerHTML = tasks.map(([label, button, screen]) => `<div class="item"><span>${Admin.esc(label)}</span><button type="button" class="btn sm p" data-nav="${Admin.esc(screen)}">${button}</button></div>`).join('') || '<div class="admin-empty">Chưa có công việc chờ xử lý.</div>';
+  Admin.$('staffTaskList').innerHTML = tasks.map(([badge, tone, label, button, screen]) => `<div class="item"><span>${Admin.tag(badge, tone)} ${Admin.esc(label)}</span><button type="button" class="btn sm p" data-nav="${Admin.esc(screen)}">${button}</button></div>`).join('') || '<div class="admin-empty">Chưa có công việc chờ xử lý.</div>';
   document.querySelectorAll('#staff-dash [data-nav]').forEach(button => {
     const target = button.dataset.nav || '';
     const feature = target === 'staff-billing' ? 'HocPhiThanhToan'

@@ -72,7 +72,7 @@
         <td><b>${Admin.esc(row.maLop)}</b> · <span class="code-short">${Admin.esc(row.maDeXuat)}</span><br><small>${Admin.esc(row.tenMon)} · ${Admin.esc(row.tenCapLop)}${row.loaiLop ? ' · ' + Admin.esc(classTypeLabels[row.loaiLop] || row.loaiLop) : ''}</small></td>
         <td><b>${formatDate(row.ngay)}</b> <small>${formatTime(row.gioBatDau)}–${formatTime(row.gioKetThuc)}</small><br><small>${Admin.esc(modeText + regionText)}</small></td>
         <td><span class="tag ${row.vaiTro === 'day_chinh' ? 'i' : 'purple'}">${Admin.esc(roleLabelFor(row))}</span><br><small>Duyệt: ${row.soDaDuyet}/${row.soLuong}</small></td>
-        <td><div class="clamp-2" style="font-size:12px" title="${Admin.esc(row.yeuCau || '')}">${Admin.esc(row.yeuCau || '—')}<br><small>GV: ${Admin.esc(row.tenNguoiDayChinh || 'Chưa có')}${row.tenTroGiang ? ' · TG: ' + Admin.esc(row.tenTroGiang) : ''}</small></div></td>
+        <td><div class="clamp-1" style="font-size:12px" title="${Admin.esc(row.yeuCau || '')}">${Admin.esc(row.yeuCau || '—')}</div><small class="clamp-1">GV: ${Admin.esc(row.tenNguoiDayChinh || 'Chưa có')}${row.tenTroGiang ? ' · TG: ' + Admin.esc(row.tenTroGiang) : ''}</small></td>
         <td>${openingTag(row.trangThai)}<br><small><b>${row.soChoDuyet}</b> chờ / ${row.tongUngTuyen} đơn</small></td>
         <td class="act-col"><div class="act-row">
           <button type="button" class="btn sm ${selected ? 'p' : ''}" data-rec-action="select" data-id="${row.id}">Ứng viên (${row.tongUngTuyen})</button>
@@ -87,6 +87,7 @@
           selectedOpeningId = id;
           renderOpenings();
           renderApplications();
+          Admin.$('recruitmentAppsSection')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         } else if (btn.dataset.recAction === 'close') {
           closeOpening(id);
         }
@@ -207,35 +208,36 @@
         Admin.notify('Chưa có ca học sắp diễn ra nào để đăng đề xuất tuyển nhân sự.', true);
         return;
       }
-      Admin.dialog('Đăng đề xuất tuyển Giáo viên / Gia sư / Trợ giảng', `<form id="shift-opening-form"><div class="dialog-body">
-        <label>Ca học cần phân công *
+      Admin.dialog('Đăng tuyển ca học', `<form id="shift-opening-form"><div class="dialog-body">
+        <label>Ca học *
           <select name="buoiHocId" id="openingSessionSel" required>
-            ${upcoming.map(s => `<option value="${s.id}" data-loai-lop="${Admin.esc(s.loaiLop || '')}" ${String(s.id) === String(presetSessionId) ? 'selected' : ''}>${Admin.esc(`${s.maLop}${s.loaiLop ? ' [' + (classTypeLabels[s.loaiLop] || s.loaiLop) + ']' : ''} · ${formatDate(s.ngay)} ${formatTime(s.gioBatDau)}–${formatTime(s.gioKetThuc)} · Dạy chính: ${s.tenNguoiDayChinh || 'Chưa có'}${s.tenTroGiang ? ' · TG: ' + s.tenTroGiang : ''}`)}</option>`).join('')}
+            ${upcoming.map(s => `<option value="${s.id}" data-loai-lop="${Admin.esc(s.loaiLop || '')}" ${String(s.id) === String(presetSessionId) ? 'selected' : ''}>${Admin.esc(`${s.maLop} · ${formatDate(s.ngay)} ${formatTime(s.gioBatDau)}–${formatTime(s.gioKetThuc)} · GV: ${s.tenNguoiDayChinh || 'Chưa có'}`)}</option>`).join('')}
           </select>
         </label>
         <label>Vị trí cần tuyển *
           <select name="vaiTro" id="openingRoleSel" required>
             <option value="tro_giang">Trợ giảng</option>
-            <option value="day_chinh">Giáo viên / Gia sư (Dạy chính)</option>
+            <option value="day_chinh">Dạy chính (GV / Gia sư)</option>
           </select>
           <small id="openingRoleHint"></small>
         </label>
-        <label>Số lượng cần tuyển *
+        <label id="openingQtyWrap">Số lượng cần tuyển *
           <input name="soLuong" id="openingQtyInput" type="number" min="1" max="5" step="1" value="1" required>
-          <small>Vị trí dạy chính cố định 1 người/ca. Trợ giảng có thể chọn từ 1 đến 5.</small>
+          <small>Chọn từ 1 đến 5 trợ giảng cho ca học này.</small>
         </label>
-        <label>Yêu cầu / Ghi chú tuyển dụng
-          <textarea name="yeuCau" rows="3" maxlength="500" placeholder="VD: Ưu tiên đã có kinh nghiệm luyện đề lớp 9, hỗ trợ kiểm tra bài tập đầu giờ..."></textarea>
+        <label>Yêu cầu / Ghi chú
+          <textarea name="yeuCau" rows="3" maxlength="500" placeholder="VD: Ưu tiên có kinh nghiệm luyện đề lớp 9..."></textarea>
         </label>
         <p id="dialog-error" class="form-error" role="alert"></p>
       </div><div class="dialog-foot">
         <button type="button" class="btn" id="opening-cancel">Hủy</button>
-        <button type="submit" class="btn p" id="opening-submit">Đăng đề xuất</button>
+        <button type="submit" class="btn p" id="opening-submit">Đăng tuyển</button>
       </div></form>`);
       const form = Admin.$('shift-opening-form');
       const sessionSel = Admin.$('openingSessionSel');
       const roleSel = Admin.$('openingRoleSel');
       const roleHint = Admin.$('openingRoleHint');
+      const qtyWrap = Admin.$('openingQtyWrap');
       const qtyInput = Admin.$('openingQtyInput');
       const syncQty = () => {
         const loaiLop = sessionSel?.selectedOptions[0]?.dataset.loaiLop || '';
@@ -243,15 +245,17 @@
           qtyInput.value = '1';
           qtyInput.max = '1';
           qtyInput.readOnly = true;
+          if (qtyWrap) qtyWrap.hidden = true;
           if (roleHint) {
             roleHint.textContent = ['kem_1_1', 'kem_1_2'].includes(loaiLop)
-              ? 'Ca lớp kèm gia sư: cả Gia sư và Giáo viên phù hợp đều được ứng tuyển.'
-              : 'Ca lớp nhóm: chỉ Giáo viên phù hợp được ứng tuyển (Gia sư không xếp vào lớp nhóm).';
+              ? 'Lớp kèm: cả Gia sư và Giáo viên phù hợp đều được ứng tuyển (1 người/ca).'
+              : 'Lớp nhóm: chỉ Giáo viên phù hợp được ứng tuyển (1 người/ca).';
           }
         } else {
           qtyInput.max = '5';
           qtyInput.readOnly = false;
-          if (roleHint) roleHint.textContent = 'Chỉ tài khoản Trợ giảng phù hợp lịch rảnh và chuyên môn được ứng tuyển.';
+          if (qtyWrap) qtyWrap.hidden = false;
+          if (roleHint) roleHint.textContent = 'Chỉ Trợ giảng khớp lịch rảnh và chuyên môn được ứng tuyển.';
         }
       };
       syncQty();
@@ -306,14 +310,16 @@
       form.elements.q.value = filters.q;
       form.elements.trangThai.value = filters.trangThai;
       form.elements.vaiTro.value = filters.vaiTro;
-      form.addEventListener('submit', event => {
-        event.preventDefault();
+      const applyFilters = () => {
         const fd = new FormData(form);
         filters.q = String(fd.get('q') || '').trim();
         filters.trangThai = String(fd.get('trangThai') || '');
         filters.vaiTro = String(fd.get('vaiTro') || '');
         loadOpenings();
-      });
+      };
+      form.addEventListener('submit', event => { event.preventDefault(); applyFilters(); });
+      form.elements.trangThai.addEventListener('change', applyFilters);
+      form.elements.vaiTro.addEventListener('change', applyFilters);
     }
     Admin.$('recruitmentReloadBtn')?.addEventListener('click', loadOpenings);
     loadOpenings();

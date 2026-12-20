@@ -2,7 +2,6 @@
   <div class="pg-head">
     <div>
       <h1>Tuyển sinh &amp; Ghép người dạy</h1>
-      <p class="sub">Tiếp nhận nhu cầu → Tìm người dạy → Gửi đề xuất → Bàn giao xếp lớp</p>
     </div>
     <button type="button" class="btn p sm" data-act="open-request-form">+ Tiếp nhận yêu cầu</button>
   </div>
@@ -28,17 +27,16 @@
           <label>Yêu cầu học viên</label>
           <select id="matchReqSel" data-on-change="run-match"><option value="">Chọn yêu cầu học</option></select>
           <div class="ec-info-box" style="margin-top:12px;padding:10px 12px;background:#fff;border:1px solid var(--g200);border-radius:var(--rs)">
-            <small style="display:block;font-weight:700;color:var(--g500);text-transform:uppercase;letter-spacing:.03em;margin-bottom:6px">Thông tin từ Bước 1 (chỉ xem)</small>
+            <small style="display:block;font-weight:700;color:var(--g500);text-transform:uppercase;letter-spacing:.03em;margin-bottom:6px">Thông tin yêu cầu</small>
             <div style="display:flex;justify-content:space-between;gap:8px;font-size:12.5px;padding:4px 0;border-bottom:1px dashed var(--g200)">
               <span style="color:var(--g600)">Khu vực:</span>
               <b id="matchRegion" style="text-align:right;color:var(--g800)">—</b>
             </div>
             <div style="display:flex;justify-content:space-between;gap:8px;font-size:12.5px;padding:4px 0 0">
-              <span style="color:var(--g600)">Ngân sách dự kiến:</span>
+              <span style="color:var(--g600)">Ngân sách:</span>
               <b id="budgetSel" style="text-align:right;color:var(--g800)">—</b>
             </div>
           </div>
-          <button type="button" class="btn p sm" style="width:100%;justify-content:center;margin-top:14px" data-act="run-match">Tìm lại ứng viên</button>
         </div>
         <div>
           <h2 id="matchTitle" style="margin:0 0 10px">Người dạy phù hợp</h2>

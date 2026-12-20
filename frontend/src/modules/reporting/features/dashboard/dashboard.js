@@ -95,19 +95,30 @@
     }).join('');
 
     const pending = [
-      [data.pending.payments, 'Giao dịch chờ đối soát thu tiền', 'Đối soát', 'admin-payments', 'p'],
-      [data.pending.enrollments, 'Đăng ký khóa chờ xếp lớp', 'Xếp lớp', 'admin-courses', ''],
-      [data.pending.corrections + data.pending.classLeave, 'Đơn chỉnh công & nghỉ cả lớp chờ duyệt', 'Phê duyệt', 'admin-exceptions', 'warn']
+      [data.pending.payments, 'Giao dịch chờ đối soát', 'Đối soát', 'admin-payments', 'p'],
+      [data.pending.enrollments, 'Đăng ký chờ xếp lớp', 'Xếp lớp', 'admin-courses', ''],
+      [data.pending.corrections + data.pending.classLeave, 'Đơn nghỉ lớp & chỉnh công chờ duyệt', 'Duyệt', 'admin-exceptions', 'warn']
     ];
-    Admin.$('adminPendingWork').innerHTML = pending
+    const pendingHtml = pending
+      .filter(([count]) => Number(count) > 0)
       .map(([count, label, button, screen, style]) => `<div class="item"><span><b>${count}</b> ${Admin.esc(label)}</span><button type="button" class="btn sm ${style}" data-nav="${Admin.esc(screen)}">${button}</button></div>`)
-      .join('')
-      + `<div class="item"><span>Mở khóa kỳ công đã chốt</span><button type="button" class="btn sm purple" data-nav="admin-exceptions">Xem</button></div>`
-      + `<div class="item"><span>Báo cáo &amp; xuất Excel / CSV</span><button type="button" class="btn sm" data-nav="admin-reports">Mở báo cáo</button></div>`;
+      .join('');
+    Admin.$('adminPendingWork').innerHTML = pendingHtml || '<div class="item" style="color:var(--ok)">✓ Không có đầu việc tồn đọng cần phê duyệt.</div>';
     appendEmailAlert();
 
+    const auditActionLabel = { them:'Thêm mới', sua:'Cập nhật', xoa:'Xóa', dang_nhap:'Đăng nhập', chot_cong:'Chốt công', mo_khoa_cong:'Mở khóa công', duyet:'Phê duyệt', khac:'Khác' };
+    const auditTableLabel = {
+      account:'Tài khoản', users:'Người dùng', role_group_function:'Phân quyền', khoa_hoc:'Khóa học',
+      lop_hoc:'Lớp học', lop_hoc_vien:'Xếp lớp', dang_ky_khoa_hoc:'Đăng ký khóa', buoi_hoc:'Lịch học',
+      phan_cong_buoi_hoc:'Phân công ca', so_theo_doi_buoi_hoc:'Sổ buổi học', hoa_don:'Hóa đơn',
+      thanh_toan:'Phiếu thu', giao_dich_truc_tuyen:'Thanh toán QR', bang_cong_thang:'Bảng công',
+      dieu_chinh_cong:'Chỉnh công', lich_su_don_gia_gio:'Đơn giá giờ', don_xin_nghi:'Đơn nghỉ',
+      yeu_cau_nghi_lop:'Nghỉ cả lớp', yeu_cau_hoc:'Tuyển sinh', de_xuat_nhan_su:'Ghép lớp',
+      de_xuat_tuyen_ca:'Tuyển ca', thong_bao:'Email / Thông báo', cau_hinh:'Cấu hình',
+      mon_hoc:'Môn học', co_so:'Cơ sở', phong_hoc:'Phòng học', hoc_vien:'Học viên', nhan_su_chuyen_mon:'Nhân sự'
+    };
     Admin.$('adminRecentAudit').innerHTML = data.recent
-      .map(row => `<div class="item"><div><b>${Admin.esc(row.hoTen || 'Hệ thống')}</b><br><span style="font-size:12px;color:var(--g500)">${Admin.esc(row.hanhDong + ' · ' + row.bang + ' · ' + Admin.date(row.createdAt))}</span></div>${Admin.tag(row.hanhDong, 'i')}</div>`)
+      .map(row => `<div class="item"><div><b>${Admin.esc(row.hoTen || 'Hệ thống')}</b><br><span style="font-size:12px;color:var(--g500)">${Admin.esc((auditTableLabel[row.bang] || row.bang) + ' · ' + Admin.date(row.createdAt))}</span></div>${Admin.tag(auditActionLabel[row.hanhDong] || row.hanhDong, 'i')}</div>`)
       .join('') || '<div class="item">Chưa có hoạt động.</div>';
 
     const totalNotif = Number(data.pending.payments || 0) + Number(data.pending.enrollments || 0) + Number(data.pending.corrections || 0) + Number(data.pending.classLeave || 0);
@@ -1002,8 +1013,8 @@
       box.innerHTML = `<div class="rpt-empty">${Admin.esc(view.detail.empty)}</div>`;
       return;
     }
-    box.innerHTML = filtered.map((g, idx) => {
-      const shouldOpen = rptState.allExpanded || Boolean(q) || idx === 0;
+    box.innerHTML = filtered.map(g => {
+      const shouldOpen = rptState.allExpanded || Boolean(q);
       return `<details class="rpt-group" data-group-key="${Admin.esc(g.key)}" ${shouldOpen ? 'open' : ''}>
         <summary>
           <div class="rpt-group-title">
@@ -1313,7 +1324,7 @@
         const list = activeCat === 'all'
           ? allFlat
           : allFlat.filter(item => item.catKey === activeCat);
-        const visible = (!showAll && activeCat === 'all' && list.length > 6) ? list.slice(0, 6) : list;
+        const visible = (!showAll && activeCat === 'all' && list.length > 4) ? list.slice(0, 4) : list;
 
         const statusBadges = counts.total === 0
           ? `<span class="tag ok">✓ Hệ thống vận hành ổn định</span>`
@@ -1343,17 +1354,14 @@
                 </div>
                 <button type="button" class="btn sm ${item.severity === 'critical' ? 'p' : ''}" data-alert-idx="${idx}">${Admin.esc(item.actionLabel || 'Xử lý ngay')} →</button>
               </div>`).join('')}</div>
-              ${(!showAll && activeCat === 'all' && list.length > 6) ? `<div class="ec-alerts-more"><button type="button" class="btn sm" data-alerts-expand>Xem tất cả ${list.length} cảnh báo</button></div>` : ''}`
+              ${(!showAll && activeCat === 'all' && list.length > 4) ? `<div class="ec-alerts-more"><button type="button" class="btn sm" data-alerts-expand>Xem tất cả ${list.length} cảnh báo</button></div>` : ''}`
           : `<div class="ec-alerts-ok">✓ Không có cảnh báo tồn đọng${activeCat === 'all' ? ' — trung tâm đang vận hành ổn định' : ' trong nhóm này'}.</div>`;
 
         root.innerHTML = `
           <div class="ec-alerts-head">
-            <div>
-              <div class="ec-alerts-title-row">
-                <h2>Cảnh báo vận hành thông minh</h2>
-                <div class="ec-alerts-badges">${statusBadges}</div>
-              </div>
-              <p class="ec-alerts-sub">Tự động quét học viên tụt phong độ/vắng nhiều, ca 48h thiếu phân công, hóa đơn quá hạn và quên check-out / đơn chờ &gt; 24h.</p>
+            <div class="ec-alerts-title-row">
+              <h2>Cảnh báo vận hành</h2>
+              <div class="ec-alerts-badges">${statusBadges}</div>
             </div>
             <button type="button" class="btn sm" data-alerts-reload>Quét lại</button>
           </div>

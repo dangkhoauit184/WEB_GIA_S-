@@ -316,30 +316,32 @@ final class DashboardRepository
                 ];
             }
 
-            $stalePersonal = Store::rows(
-                "SELECT d.id, d.doi_tuong, d.created_at, l.ma_lop, b.ngay, u.hoten AS nguoi_gui
-                 FROM don_xin_nghi d
-                 JOIN buoi_hoc b ON b.id = d.buoi_hoc_id
-                 JOIN lop_hoc l ON l.id = b.lop_id
-                 JOIN users u ON u.user_id = d.nguoi_gui_id
-                 WHERE l.deleted_at IS NULL
-                   AND d.trang_thai = 'cho_duyet'
-                   AND d.created_at <= DATE_SUB(NOW(), INTERVAL 24 HOUR)" . $clsScope . "
-                 ORDER BY d.created_at ASC
-                 LIMIT 4",
-                $clsParams
-            );
-            foreach ($stalePersonal as $r) {
-                $attendanceAndRequests[] = [
-                    'id' => 'lv-' . (int)$r['id'],
-                    'severity' => 'warning',
-                    'title' => "Đơn nghỉ/đổi lịch #{$r['id']} chờ > 24h",
-                    'detail' => "{$r['nguoi_gui']} · {$r['ma_lop']} ngày " . date('d/m/Y', strtotime((string)$r['ngay'])),
-                    'actionLabel' => 'Xử lý đơn',
-                    'screen' => $isAdmin ? 'admin-exceptions' : 'staff-approve',
-                    'searchKey' => null,
-                    'searchQuery' => null,
-                ];
+            if (!$isAdmin) {
+                $stalePersonal = Store::rows(
+                    "SELECT d.id, d.doi_tuong, d.created_at, l.ma_lop, b.ngay, u.hoten AS nguoi_gui
+                     FROM don_xin_nghi d
+                     JOIN buoi_hoc b ON b.id = d.buoi_hoc_id
+                     JOIN lop_hoc l ON l.id = b.lop_id
+                     JOIN users u ON u.user_id = d.nguoi_gui_id
+                     WHERE l.deleted_at IS NULL
+                       AND d.trang_thai = 'cho_duyet'
+                       AND d.created_at <= DATE_SUB(NOW(), INTERVAL 24 HOUR)" . $clsScope . "
+                     ORDER BY d.created_at ASC
+                     LIMIT 4",
+                    $clsParams
+                );
+                foreach ($stalePersonal as $r) {
+                    $attendanceAndRequests[] = [
+                        'id' => 'lv-' . (int)$r['id'],
+                        'severity' => 'warning',
+                        'title' => "Đơn nghỉ/đổi lịch #{$r['id']} chờ > 24h",
+                        'detail' => "{$r['nguoi_gui']} · {$r['ma_lop']} ngày " . date('d/m/Y', strtotime((string)$r['ngay'])),
+                        'actionLabel' => 'Xử lý đơn',
+                        'screen' => 'staff-approve',
+                        'searchKey' => null,
+                        'searchQuery' => null,
+                    ];
+                }
             }
         }
         if ($isAdmin) {

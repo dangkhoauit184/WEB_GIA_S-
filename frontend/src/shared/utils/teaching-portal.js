@@ -80,6 +80,7 @@ window.TeachingPortal = (() => {
       availabilityMode: "week",
       availabilityDate: "",
       requestFilter: "",
+      recruitTab: "openings",
       month: "",
       classFilter: "",
     };
@@ -168,6 +169,11 @@ window.TeachingPortal = (() => {
         : isHomeMarker(session.phongHoc)
           ? "Tại nhà học viên"
           : session.tenCoSo || session.diaDiem || missingText;
+    const formatPlaceWithRoom = (session, missingText = "Trực tuyến") => {
+      const place = formatPlace(session, missingText);
+      const room = sessionRoomLabel(session);
+      return room ? `${place} · ${room}` : place;
+    };
 
     function tag(value, fallback) {
       const style = [
@@ -457,10 +463,10 @@ window.TeachingPortal = (() => {
     }
 
     function sessionRows(sessions) {
-      return sessions.map(
-        (session) =>
-          `<tr><td><b>${escape(session.maLop)}</b>${cfg.showClassType ? " " + classTypeTag(session.loaiLop) : ""}<br><small>${escape(session.tenLop)}</small></td><td><b>${date(session.ngay)}</b><br><small>${time(session.gioBatDau)}–${time(session.gioKetThuc)} · ${session.loai === "bu" ? "Học bù" : "Thường"}</small></td><td>${escape(formatPlace(session, cfg.placeFallback || "Online"))}${session.phongHoc ? `<br><small>${escape(session.phongHoc)}</small>` : ""}</td><td>${tag(session.trangThai)}</td><td class="act-col"><div class="act-row">${button("Xem ca", "session", session.id)}${button("Ghi sổ", "log", session.id)}</div></td></tr>`,
-      );
+      return sessions.map((session) => {
+        const room = sessionRoomLabel(session);
+        return `<tr><td><b>${escape(session.maLop)}</b>${cfg.showClassType ? " " + classTypeTag(session.loaiLop) : ""}<br><small>${escape(session.tenLop)}</small></td><td><b>${date(session.ngay)}</b><br><small>${time(session.gioBatDau)}–${time(session.gioKetThuc)}${session.loai === "bu" ? " · Học bù" : ""}</small></td><td>${escape(formatPlace(session, cfg.placeFallback || "Trực tuyến"))}${room ? `<br><small>${escape(room)}</small>` : ""}</td><td>${tag(session.trangThai)}</td><td class="act-col"><div class="act-row">${button("Xem ca", "session", session.id)}${button("Ghi sổ", "log", session.id)}</div></td></tr>`;
+      });
     }
 
     function dashboardStatus(session) {
@@ -490,7 +496,7 @@ window.TeachingPortal = (() => {
           : sessions.every((item) => item.checkoutLuc)
             ? text.allTodayDone
             : "Các ca hôm nay đã qua khung giờ dự kiến.";
-        return `<section class="tp-session-banner tp-dashboard-banner"><div><span class="tag">${escape(text.todayTag)} · ${date(today())}</span><h2>${message}</h2></div>${button("Xem lịch tuần", "week-schedule", "", "p")}</section>`;
+        return `<section class="tp-session-banner tp-dashboard-banner"><div><span class="tag">${escape(text.todayTag)}</span><h2>${message}</h2></div>${button("Xem lịch tuần", "week-schedule", "", "p")}</section>`;
       }
       const classroom = state.workspace.classes.find(
         (item) => String(item.id) === String(session.lopId),
@@ -508,8 +514,8 @@ window.TeachingPortal = (() => {
         : "";
       return `<section class="tp-session-banner tp-dashboard-banner"><div><span class="tag">${heading}</span>
         <h2>${escape(session.maLop)} — ${escape(session.tenLop)}</h2>
-        <p>${placePrefix}${escape(formatPlace(session, cfg.placeDetailFallback || "Trực tuyến"))} ${escape(session.phongHoc || "")}</p>
-        <p>Khung giờ lịch <b>${time(session.gioBatDau)}–${time(session.gioKetThuc)} (${duration} phút)</b>${classroom ? ` · Sĩ số lớp ${classroom.siSo} học viên` : ""}</p></div>
+        <p>${placePrefix}${escape(formatPlaceWithRoom(session, cfg.placeDetailFallback || "Trực tuyến"))}</p>
+        <p><b>${time(session.gioBatDau)}–${time(session.gioKetThuc)}</b> (${duration} phút)${classroom ? ` · ${classroom.siSo} học viên` : ""}</p></div>
         ${button("Xem chi tiết ca →", "session", session.id, "p")}</section>`;
     }
 
@@ -556,7 +562,7 @@ window.TeachingPortal = (() => {
         0,
       );
       const stats = [
-        [sessions.length, `${text.statToday} · ${date(today())}`],
+        [sessions.length, text.statToday],
         [workspace.classes.length, text.statClasses],
         [pending.length + openShifts.length, text.statOpenings],
         [minutes, "Phút công tháng này"],
@@ -568,56 +574,53 @@ window.TeachingPortal = (() => {
               .slice(0, cfg.hasProposals ? 3 : 5)
               .map(
                 (item) =>
-                  `<div class="tp-row"><div><b>${escape(item.maDeXuat)} · ${escape(item.maLop)}</b>${cfg.showClassType ? " " + classTypeTag(item.loaiLop) : ""}<small>${date(item.ngay)} · ${time(item.gioBatDau)}–${time(item.gioKetThuc)} · ${escape(item.tenMon)} · ${escape(item.tenCapLop)}</small></div>${button("Ứng tuyển", "tab", "recruit", "p")}</div>`,
+                  `<div class="tp-row"><div><b>${escape(item.maLop)}</b> <small class="code-short">${escape(item.maDeXuat)}</small>${cfg.showClassType ? " " + classTypeTag(item.loaiLop) : ""}<small>${date(item.ngay)} · ${time(item.gioBatDau)}–${time(item.gioKetThuc)} · ${escape(item.tenMon)}</small></div>${button("Ứng tuyển", "tab", "recruit", "p")}</div>`,
               )
               .join("") +
             pending
               .slice(0, 3)
               .map(
                 (proposal) =>
-                  `<div class="tp-row"><div><b>${escape(proposal.maYc)}</b><small>${escape(proposal.tenHocVien || proposal.hoTenLienHe || text.newRequestFallback)}</small></div>${button("Xem đề xuất", "tab", "recruit")}</div>`,
+                  `<div class="tp-row"><div><b>${escape(proposal.maYc)}</b><small>${escape(proposal.tenHocVien || proposal.hoTenLienHe || text.newRequestFallback)}</small></div>${button("Xem", "tab", "recruit")}</div>`,
               )
               .join("")
           : empty(text.noOpenings);
 
       const reqBtnLabel =
-        !cfg.hasProposals && pendingRequests.length
-          ? `Gửi đơn từ (${pendingRequests.length} chờ)`
-          : "Gửi đơn từ";
+        pendingRequests.length
+          ? `+ Gửi đơn từ (${pendingRequests.length} chờ)`
+          : "+ Gửi đơn từ";
 
       return (
         head(
           `Xin chào, ${workspace.profile.hoTen}`,
-          `Hôm nay ${date(today())} · Tuần ${date(weekStart)} – ${date(addDays(weekStart, 6))}${text.dashSubtitleSuffix || "."}`,
-          button(text.viewScheduleBtn, "tab", "schedule", "p"),
+          `Tuần ${date(weekStart)} – ${date(addDays(weekStart, 6))}`,
+          button(reqBtnLabel, "request", "", "p"),
         ) +
         `<div class="tp-stats">${stats.map(([value, label]) => `<div class="card tp-stat"><strong>${value}</strong><span>${label}</span></div>`).join("")}</div>` +
-        `<div class="tp-grid"><div>${todayBanner(sessions)}<div class="card tp-week-assignments"><div class="row-b"><div><h2>Các ca phân công trong tuần</h2><p class="tp-muted">${date(weekStart)} – ${date(addDays(weekStart, 6))}</p></div>${button("Xem lịch tuần", "week-schedule")}</div>${table(
+        `<div class="tp-grid"><div>${todayBanner(sessions)}<div class="card tp-week-assignments"><div class="row-b"><div><h2>Lịch phân công trong tuần</h2><p class="tp-muted">${date(weekStart)} – ${date(addDays(weekStart, 6))}</p></div>${button("Xem lịch", "week-schedule")}</div>${table(
           [
             "Ngày · Giờ",
             "Lớp · Địa điểm",
-            "Vai trò",
             "Trạng thái",
             "Thao tác",
           ],
           weekSessions.map(
             (session) => `<tr><td><b>${dayLabel(session.ngay)}</b><br><small>${time(session.gioBatDau)}–${time(session.gioKetThuc)}</small></td>
-          <td><b>${escape(session.maLop)}</b> · ${escape(session.tenMon)}<br><small>${escape(sessionRoomLabel(session) ? sessionRoomLabel(session) + " · " : "")}${escape(formatPlace(session, cfg.placeFallback || "Online"))}</small></td>
-          <td>${cfg.showClassType ? classTypeTag(session.loaiLop) + "<br>" : ""}<span class="tag ${session.loai === "bu" ? "purple" : "i"}">${session.loai === "bu" ? escape(text.makeupShiftTag) : escape(text.roleName)}</span></td>
+          <td><b>${escape(session.maLop)}</b> · ${escape(session.tenMon)}${cfg.showClassType ? " " + classTypeTag(session.loaiLop) : ""}${session.loai === "bu" ? ` <span class="tag purple">${escape(text.makeupShiftTag)}</span>` : ""}<br><small>${escape(formatPlaceWithRoom(session, cfg.placeFallback || "Trực tuyến"))}</small></td>
           <td>${dashboardStatus(session)}</td><td class="act-col"><div class="act-row">${button(session.checkinLuc ? "Xem ca" : "Chi tiết", "session", session.id, session.ngay === today() && !session.checkoutLuc ? "p" : "")}${session.checkinLuc ? button(text.logBtnLabel, "log", session.id) : ""}</div></td></tr>`,
           ),
-        )}</div>
-        <div class="card"><h2>${escape(text.dashOpeningsHeading)}</h2>${openingsHtml}</div></div>
-        <div><div class="card"><h2>${escape(text.workCardHeading)}</h2><div class="tp-row">${button("Mở thời khóa biểu", "tab", "schedule", "p")}</div><div class="tp-row">${button(screens.recruit, "tab", "recruit")}</div><div class="tp-row">${button("Hồ sơ & Lịch rảnh", "profile-view")}</div><div class="tp-row">${button(reqBtnLabel, "request")}</div><div class="tp-row">${button("Xem bảng công cá nhân", "tab", "paysheet")}</div></div>
-        <div class="card"><h2>Thông báo gần đây</h2>${
+        )}</div></div>
+        <div><div class="card"><div class="row-b" style="margin-bottom:4px"><h2>${escape(text.dashOpeningsHeading)}</h2>${button("Xem tất cả", "tab", "recruit")}</div>${openingsHtml}</div>
+        <div class="card"><div class="row-b" style="margin-bottom:4px"><h2>Thông báo gần đây</h2>${button("Tất cả", "notifications")}</div>${
           state.notifications
             .slice(0, 4)
             .map(
               (notification) =>
-                `<div class="tp-row"><div><b>${escape(window.ECDate ? window.ECDate.replaceInlineDates(notification.tieuDe) : notification.tieuDe)}</b><small>${escape(window.ECDate ? window.ECDate.replaceInlineDates(notification.noiDung) : notification.noiDung)}</small></div></div>`,
+                `<div class="tp-row"><div><b>${escape(window.ECDate ? window.ECDate.replaceInlineDates(notification.tieuDe) : notification.tieuDe)}</b><small class="clamp-2">${escape(window.ECDate ? window.ECDate.replaceInlineDates(notification.noiDung) : notification.noiDung)}</small></div></div>`,
             )
             .join("") || empty("Chưa có thông báo.")
-        }${button("Xem thông báo", "notifications")}</div></div></div>`
+        }</div></div></div>`
       );
     }
 
@@ -640,13 +643,13 @@ window.TeachingPortal = (() => {
       const title = escape(sessionTitle(session) + (statusLabel ? " · " + statusLabel : ""));
       if (compact)
         return `<button type="button" class="cal-m-chip ${status}" data-action="session" data-id="${session.id}" title="${title}"><span>${time(session.gioBatDau)}</span><b>${escape(session.maLop)}</b>${session.checkinLuc ? "<span>✓</span>" : ""}</button>`;
+      const placeLine = formatPlaceWithRoom(session, cfg.placeFallback || "Trực tuyến");
       return `<button type="button" class="ses-card ${status}" data-action="session" data-id="${session.id}" title="${title}">
         ${statusLabel ? `<span class="tp-calendar-badge">${escape(statusLabel)}</span>` : ""}
-        <span class="sc-code">${escape(session.maLop)}</span>
-        <span class="sc-subj">${escape(session.tenMon)} · ${escape(session.tenLop)}</span>
         <span class="sc-time">${time(session.gioBatDau)} – ${time(session.gioKetThuc)}</span>
-        <span class="sc-loc">${escape(formatPlace(session, "Chưa cập nhật địa điểm"))} ${escape(session.phongHoc || "")}</span>
-        ${session.loai === "bu" && status !== "makeup" ? '<span class="tp-muted">Buổi học bù</span>' : ""}
+        <span class="sc-code">${escape(session.maLop)}</span>
+        <span class="sc-subj clamp-2">${escape(session.tenMon)} · ${escape(session.tenLop)}</span>
+        <span class="sc-loc clamp-1" title="${escape(placeLine)}">${escape(placeLine)}</span>
       </button>`;
     }
 
@@ -689,15 +692,16 @@ window.TeachingPortal = (() => {
       }).join("");
       return (
         head(
-          "Thời khóa biểu cá nhân",
-          "Bấm vào một ca trên lịch để xem chi tiết, Check-in / Check-out và ghi sổ buổi học.",
+          screens.schedule,
+          "",
+          button("Xuất lịch (.ics)", "export-ics") + button("Tải lại", "reload"),
         ) +
         `<div class="cal-box">
         <div class="cal-bar"><div class="row" style="gap:6px"><button type="button" class="cal-nav-btn" data-action="calendar-prev">‹ Trước</button>${button("Hôm nay", "calendar-today")}<button type="button" class="cal-nav-btn" data-action="calendar-next">Sau ›</button></div>
           <div><button type="button" class="cal-range-btn" data-action="calendar-pick-month" title="Chọn nhanh tháng / năm">${CAL_ICON_SVG}<span>${escape(range)}</span><span style="font-size:10px;color:var(--g400)">▾</span></button></div>
-          <div class="seg"><button type="button" class="${view === "week" ? "on" : ""}" data-action="calendar-mode" data-id="week">Lịch Tuần</button><button type="button" class="${view === "month" ? "on" : ""}" data-action="calendar-mode" data-id="month">Lịch Tháng</button><button type="button" class="${view === "list" ? "on" : ""}" data-action="calendar-mode" data-id="list">Danh sách</button></div>
+          <div class="seg"><button type="button" class="${view === "week" ? "on" : ""}" data-action="calendar-mode" data-id="week">Tuần</button><button type="button" class="${view === "month" ? "on" : ""}" data-action="calendar-mode" data-id="month">Tháng</button><button type="button" class="${view === "list" ? "on" : ""}" data-action="calendar-mode" data-id="list">Danh sách</button></div>
         </div>
-        <div class="cal-filter-bar">${select("Lớp học", "class-filter", { "": "Tất cả lớp", ...Object.fromEntries(state.workspace.classes.map((item) => [item.id, item.maLop])) }, state.classFilter)}${button("Đặt lại lọc", "calendar-reset")} ${button("Tải lại lịch", "reload")} ${button("Xuất lịch (.ics)", "export-ics")}</div>
+        <div class="cal-filter-bar">${select("Lớp học", "class-filter", { "": "Tất cả lớp", ...Object.fromEntries(state.workspace.classes.map((item) => [item.id, item.maLop])) }, state.classFilter)}${state.classFilter ? button("Đặt lại lọc", "calendar-reset") : ""}</div>
         <div class="tp-calendar-scroll">${view === "list" ? table(["Lớp", "Ngày · Giờ", "Địa điểm", "Trạng thái", "Thao tác"], sessionRows(sessions.filter((session) => session.ngay.startsWith(selected.slice(0, 7))))) : view === "month" ? `<div class="tp-month-view"><div class="cal-month-head">${headings.map((label) => `<div class="cal-month-head-cell">${label}</div>`).join("")}</div><div class="cal-month-grid">${cells}</div></div>` : `<div class="cal-week-grid">${cells}</div>`}</div>
       </div>`
       );
@@ -756,35 +760,32 @@ window.TeachingPortal = (() => {
 
     function materialCard(session) {
       if (!cfg.canEditMaterial) {
-        return `<div class="card"><h2>Tài liệu chuẩn bị trước buổi học</h2>
+        return `<div class="card"><div class="row-b" style="margin-bottom:8px"><h2>Tài liệu buổi học</h2><span class="tag">Chỉ xem</span></div>
           ${materialSummary(session)}
-          <p class="tp-muted" style="margin:8px 0 0;font-size:12px">Trợ giảng chỉ xem/tải tài liệu của ca được phân công; quyền tải lên hoặc chỉnh sửa tệp thuộc Giáo viên chính.</p>
         </div>`;
       }
       const mat = session.taiLieu || {};
       const editable =
         !["huy", "doi"].includes(session.trangThai) &&
         session.vaiTro === "day_chinh";
-      return `<div class="card"><h2>Tài liệu &amp; Bài tập chuẩn bị trước buổi học</h2>
-        <p class="tp-muted" style="margin-top:-6px">Tài liệu được chuẩn bị trước buổi dạy để học viên trong lớp xem trước (tệp có thể bao gồm cả bài giảng và bài tập về nhà).</p>
-        ${materialSummary(session)}
-        ${
-          editable
-            ? `<form id="${p}-material-form" data-session-id="${session.id}" style="margin-top:12px">
+      const formHtml = editable
+        ? `<form id="${p}-material-form" data-session-id="${session.id}" style="margin-top:12px">
           <div class="tp-form-grid">
-            <div class="full"><label>Tải tệp từ thiết bị (PDF, Word, PowerPoint, Excel, TXT, PNG, JPG · tối đa 10 MB)<input name="file" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.png,.jpg,.jpeg"></label><small class="tp-muted" data-selected-file style="display:block;margin-top:4px"></small></div>
-            ${field("Tiêu đề tài liệu / bài tập xem trước", "tieuDe", mat.tieuDe || "", "text", 'maxlength="255" placeholder="Ví dụ: Bài giảng & BTVN tuần 4"')}
-            ${field("Hoặc liên kết tài liệu xem trước", "fileUrl", !mat.laTepTaiLen ? mat.url || "" : "", "url", 'maxlength="255" placeholder="https://..."')}
-            <div class="full">${textarea("Hướng dẫn chuẩn bị trước buổi học (tùy chọn)", "ghiChu", mat.ghiChu || "", 15000)}</div>
+            <div class="full"><label>Tải tệp (PDF, Word, PPT, Excel, ảnh · ≤ 10 MB)<input name="file" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.png,.jpg,.jpeg"></label><small class="tp-muted" data-selected-file style="display:block;margin-top:4px"></small></div>
+            ${field("Tiêu đề tài liệu", "tieuDe", mat.tieuDe || "", "text", 'maxlength="255" placeholder="VD: Bài giảng & BTVN tuần 4"')}
+            ${field("Hoặc liên kết (URL)", "fileUrl", !mat.laTepTaiLen ? mat.url || "" : "", "url", 'maxlength="255" placeholder="https://..."')}
+            <div class="full">${textarea("Hướng dẫn chuẩn bị (tùy chọn)", "ghiChu", mat.ghiChu || "", 15000)}</div>
           </div>
           <p class="tp-error" data-form-error role="alert" hidden></p>
           <div class="tp-actions" style="margin-top:10px">
-            <button class="btn p sm" type="submit">Tải lên &amp; Lưu tài liệu</button>
+            <button class="btn p sm" type="submit">Lưu tài liệu</button>
             ${mat.coTaiLieu ? button("Gỡ tài liệu", "remove-material", session.id, "danger") : ""}
           </div>
         </form>`
-            : ""
-        }
+        : "";
+      return `<div class="card"><h2>Tài liệu buổi học</h2>
+        ${materialSummary(session)}
+        ${formHtml ? (mat.coTaiLieu ? `<details style="margin-top:12px"><summary style="cursor:pointer;font-size:12.5px;font-weight:600;color:var(--pri-d)">Cập nhật / thay đổi tài liệu</summary>${formHtml}</details>` : formHtml) : ""}
       </div>`;
     }
 
@@ -821,26 +822,25 @@ window.TeachingPortal = (() => {
       const metaRows = [
         [text.sessionStatusRowLabel, tag(session.trangThai)],
         ...(cfg.useAssignmentDoneStatus
-          ? [["Trạng thái ca của bạn", ownShiftTag]]
+          ? [["Trạng thái của bạn", ownShiftTag]]
           : []),
         ...(cfg.showClassType
           ? [["Loại lớp", classTypeTag(session.loaiLop) || "—"]]
           : []),
-        ["Check-in", datetime(session.checkinLuc)],
-        ["Check-out", datetime(session.checkoutLuc)],
-        [
-          "Thời gian hiện diện",
-          presence === null || presence === undefined ? "—" : presence + " phút",
-        ],
-        ["Phút tính công", workMinutes(session)],
-        [
-          "Đi trễ",
-          session.checkinLuc
-            ? Number(session.checkinTre)
-              ? tag("cho_duyet", "Đi trễ").replace("Chờ xử lý", "Đi trễ")
-              : tag("hop_le", "Đúng giờ").replace("Hợp lệ", "Đúng giờ")
-            : "—",
-        ],
+        ...(session.checkinLuc
+          ? [
+              ["Check-in", datetime(session.checkinLuc)],
+              ...(session.checkoutLuc ? [["Check-out", datetime(session.checkoutLuc)]] : []),
+              ...(presence !== null && presence !== undefined ? [["Hiện diện", presence + " phút"]] : []),
+              ["Phút tính công", workMinutes(session)],
+              [
+                "Đi trễ",
+                Number(session.checkinTre)
+                  ? tag("cho_duyet", "Đi trễ").replace("Chờ xử lý", "Đi trễ")
+                  : tag("hop_le", "Đúng giờ").replace("Hợp lệ", "Đúng giờ"),
+              ],
+            ]
+          : [["Chấm công", '<span class="tag w">Chưa Check-in</span>']]),
         ["Kỳ công", tag(session.kyCong)],
       ];
       const schedStart = `${session.ngay} ${(session.gioBatDau || "00:00:00").slice(0, 8)}`;
@@ -852,7 +852,7 @@ window.TeachingPortal = (() => {
         checkinRaw &&
         !session.checkoutLuc &&
         (checkinRaw >= schedEnd || checkinRaw < schedStart)
-          ? `<p class="tp-muted" style="margin:10px 0 0;padding:8px 10px;border-radius:8px;background:var(--warn-ll);color:var(--warn);border:1px solid var(--warn-l)">Lưu ý: Ca này được Check-in ngoài khung giờ lịch (${time(session.gioBatDau)}–${time(session.gioKetThuc)} · ${date(session.ngay)}). Hệ thống chỉ cộng phút công nằm trong khung giờ lịch; vui lòng bấm <b>Check-out</b> để hoàn tất ca.</p>`
+          ? `<p class="tp-muted" style="margin:10px 0 0;padding:8px 10px;border-radius:8px;background:var(--warn-ll);color:var(--warn);border:1px solid var(--warn-l)">Check-in ngoài khung lịch (${time(session.gioBatDau)}–${time(session.gioKetThuc)}). Chỉ phút trong khung lịch được tính công; vui lòng bấm <b>Check-out</b> khi kết thúc.</p>`
           : "";
       const bannerMeta = `${date(session.ngay)} · ${time(session.gioBatDau)}–${time(session.gioKetThuc)}${cfg.showClassType && session.loaiLop ? " · " + escape(CLASS_TYPE_LABELS[session.loaiLop] || session.loaiLop) : ""}${session.loai === "bu" ? " · Học bù" : ""}`;
       const mainTeacherMeta = session.tenGiaoVienChinh
@@ -861,19 +861,19 @@ window.TeachingPortal = (() => {
       return (
         head(
           screens.session,
-          sessionTitle(session),
-          button("← Thời khóa biểu", "tab", "schedule") +
-            button("Tải lại ca", "reload-session"),
+          "",
+          button("← Lịch học", "tab", "schedule") +
+            button("Tải lại", "reload-session"),
         ) +
-        `<div class="tp-session-banner"><p>${bannerMeta}</p><h2>${escape(session.tenLop)}</h2><p>${escape(session.maLop)} · ${escape(formatPlace(session, cfg.placeDetailFallback || "Trực tuyến"))}${sessionRoomLabel(session) ? " · " + escape(sessionRoomLabel(session)) : ""}${mainTeacherMeta}</p><div class="tp-actions">${button("Bấm Check-in", "checkin", session.id, "p", blocked || Boolean(session.checkinLuc) || isSessionDone(session))}${button("Bấm Check-out", "checkout", session.id, "", blocked || !session.checkinLuc || Boolean(session.checkoutLuc))}${isOnlineSession(session) ? link(session.linkHoc, "Vào phòng học trực tuyến") : ""}</div></div>` +
-        `<div class="tp-grid"><div class="card"><h2>Thông tin chấm công</h2>${metaRows
+        `<div class="tp-session-banner"><p>${bannerMeta}</p><h2>${escape(session.tenLop)}</h2><p>${escape(session.maLop)} · ${escape(formatPlaceWithRoom(session, cfg.placeDetailFallback || "Trực tuyến"))}${mainTeacherMeta}</p><div class="tp-actions">${button("Check-in", "checkin", session.id, "p", blocked || Boolean(session.checkinLuc) || isSessionDone(session))}${button("Check-out", "checkout", session.id, "", blocked || !session.checkinLuc || Boolean(session.checkoutLuc))}${isOnlineSession(session) ? link(session.linkHoc, "Vào lớp online") : ""}</div></div>` +
+        `<div class="tp-grid"><div class="card"><h2>Chấm công</h2>${metaRows
           .map(
             ([label, value]) =>
               `<div class="tp-row"><span class="tp-muted">${label}</span><b>${value}</b></div>`,
           )
           .join(
             "",
-          )}${outsideScheduleNotice}</div><div class="card"><h2>Sổ buổi học &amp; Yêu cầu</h2><p class="tp-muted">${session.hocViens.length} học viên trong ca này.</p><div class="tp-row">${button("Mở sổ · Điểm danh & Chấm bài", "log", session.id, "p")}</div>${shiftRequestControls(session)}</div></div>` +
+          )}${outsideScheduleNotice}</div><div class="card"><h2>Sổ buổi học &amp; Yêu cầu</h2><p class="tp-muted">${session.hocViens.length} học viên trong ca.</p><div class="tp-row">${button("Mở sổ buổi học", "log", session.id, "p")}</div>${shiftRequestControls(session)}</div></div>` +
         materialCard(session)
       );
     }
@@ -894,6 +894,7 @@ window.TeachingPortal = (() => {
       const attitudeEl = studentEl.querySelector(`[name="attitude-${hvId}"]`);
       const commentEl = studentEl.querySelector(`[name="comment-${hvId}"]`);
       const hintEl = studentEl.querySelector("[data-absent-hint]");
+      const badgeEl = studentEl.querySelector("[data-student-badge]");
       if (absent) {
         for (const ctrl of [scoreEl, levelEl, attitudeEl, commentEl]) {
           if (ctrl) {
@@ -908,6 +909,17 @@ window.TeachingPortal = (() => {
         if (commentEl) commentEl.disabled = !canGrade;
       }
       if (hintEl) hintEl.hidden = !absent;
+      if (badgeEl) {
+        const attMap = {
+          co_mat: ["Có mặt", "ok"],
+          di_tre: ["Đi trễ", "w"],
+          vang_co_phep: ["Vắng có phép", "w"],
+          vang_khong_phep: ["Vắng không phép", "r"],
+        };
+        const [lbl, tone] = attMap[att] || ["Chưa điểm danh", ""];
+        const scoreVal = !absent && scoreEl && scoreEl.value !== "" ? ` · ${scoreEl.value}/10` : "";
+        badgeEl.innerHTML = `<span class="tag ${tone}">${escape(lbl + scoreVal)}</span>`;
+      }
     }
 
     function logView(session) {
@@ -957,42 +969,51 @@ window.TeachingPortal = (() => {
           : '<div class="tp-empty">Chưa có bài tập về nhà từ buổi học trước để chấm. Bạn vẫn có thể điểm danh và ghi nhận xét buổi học.</div>';
 
       const materialHeader = cfg.canEditMaterial
-        ? `<div class="row-b"><span class="tp-muted"><b>Tài liệu chuẩn bị buổi học</b></span>${button("Quản lý tệp ở chi tiết ca", "session", session.id)}</div>`
-        : '<span class="tp-muted"><b>Tài liệu chuẩn bị buổi học (chỉ xem)</b></span>';
+        ? `<div class="row-b"><span class="tp-muted"><b>Tài liệu buổi học</b></span>${button("Quản lý tệp", "session", session.id)}</div>`
+        : '<span class="tp-muted"><b>Tài liệu buổi học (chỉ xem)</b></span>';
+      const autoOpen = session.hocViens.length <= 2;
+      const attMap = {
+        co_mat: ["Có mặt", "ok"],
+        di_tre: ["Đi trễ", "w"],
+        vang_co_phep: ["Vắng có phép", "w"],
+        vang_khong_phep: ["Vắng không phép", "r"],
+      };
 
       return (
         head(
-          "Sổ buổi học & Chấm bài",
+          "Sổ buổi học",
           sessionTitle(session),
-          button("← Quay lại chi tiết ca", "session", session.id) +
+          (session.checkinLuc ? '<span class="tag ok">Đã Check-in</span>' : '<span class="tag w">Chưa Check-in</span>') +
+            button("← Chi tiết ca", "session", session.id) +
             button("Tải lại", "reload-session"),
         ) +
-        `<div class="card"><div class="row-b"><b>${escape(sessionTitle(session))}</b>${session.checkinLuc ? tag("hop_le", "Đã check-in").replace("Hợp lệ", "Đã check-in") : tag("chua_check")}</div></div>
-        ${!writable ? `<div class="card tp-muted">${disabledSession(session) ? "Ca học hiện chỉ được xem." : "Check-in để bắt đầu ghi sổ buổi học."} ${button(text.viewShiftBtn, "session", session.id)}</div>` : ""}
+        `${!writable ? `<div class="card tp-muted">${disabledSession(session) ? "Ca học hiện chỉ được xem." : "Check-in để ghi sổ buổi học."} ${button(text.viewShiftBtn, "session", session.id)}</div>` : ""}
         <form id="${p}-log-form" data-can-grade="${canGrade ? "1" : "0"}"><fieldset ${writable ? "" : "disabled"} style="border:0;min-width:0">
-        <div class="card"><h2>Hôm nay học gì</h2>${field("Chủ đề bài học *", "chuDe", session.chuDeBaiHoc || "", "text", 'required maxlength="255"')}${textarea("Nội dung đã giảng dạy", "noiDung", session.noiDungBaiHoc || "", 15000)}
+        <div class="card"><h2>Nội dung buổi học</h2>${field("Chủ đề bài học *", "chuDe", session.chuDeBaiHoc || "", "text", 'required maxlength="255"')}${textarea("Nội dung đã giảng dạy", "noiDung", session.noiDungBaiHoc || "", 15000)}
           <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--bd)">
             ${materialHeader}
             ${materialSummary(session)}
           </div>
         </div>
-        <div class="card"><h2>Điểm danh &amp; Chấm bài tập về nhà buổi trước</h2>
-        ${prevHomeworkBox}
+        <div class="card"><h2>Điểm danh &amp; Nhận xét (${session.hocViens.length} học viên)</h2>
+        ${prevList.length || savedHwId ? prevHomeworkBox : '<p class="tp-muted" style="margin:0 0 8px">Chưa có bài tập buổi trước để chấm điểm — vẫn có thể điểm danh và ghi nhận xét.</p>'}
         <div class="tp-students" style="margin-top:12px">${
           session.hocViens
             .map(
               (student) => {
                 const absent = isAbsentStatus(student.trangThaiDiemDanh);
                 const gradeDisabled = !canGrade || absent;
-                return `<details class="tp-student" data-student="${student.hocVienId}">
-          <summary><span><b>${escape(student.hoTen)}</b><small>${escape(session.tenLop)} · ${escape(session.maLop)}${Number(student.coHocBu) === 1 ? " · Học bù cá nhân" : ""}</small></span><span class="tp-student-arrow" aria-hidden="true">⌄</span></summary>
+                const [attLbl, attTone] = attMap[student.trangThaiDiemDanh] || ["Chưa điểm danh", ""];
+                const scoreSuffix = !absent && canGrade && student.diemBaiTapGiay != null && student.diemBaiTapGiay !== "" ? ` · ${student.diemBaiTapGiay}/10` : "";
+                return `<details class="tp-student" data-student="${student.hocVienId}" ${autoOpen ? "open" : ""}>
+          <summary><span><b>${escape(student.hoTen)}</b>${Number(student.coHocBu) === 1 ? ' <span class="tag purple">Học bù</span>' : ""}</span><span style="display:inline-flex;align-items:center;gap:8px"><span data-student-badge><span class="tag ${attTone}">${escape(attLbl + scoreSuffix)}</span></span><span class="tp-student-arrow" aria-hidden="true">⌄</span></span></summary>
           <div class="tp-student-fields"><div class="tp-form-grid">
             ${select("Điểm danh *", "attendance-" + student.hocVienId, attendanceOptions, student.trangThaiDiemDanh).replace("<select ", "<select required ")}
-            ${field("Điểm bài tập buổi trước / 10", "score-" + student.hocVienId, !gradeDisabled ? (student.diemBaiTapGiay ?? "") : "", "number", 'min="0" max="10" step="0.01"' + (!gradeDisabled ? "" : ` disabled placeholder="${absent ? "Học viên vắng mặt" : "Chưa có bài buổi trước"}"`))}
+            ${canGrade ? field("Điểm bài tập / 10", "score-" + student.hocVienId, !gradeDisabled ? (student.diemBaiTapGiay ?? "") : "", "number", 'min="0" max="10" step="0.01"' + (!gradeDisabled ? "" : ' disabled placeholder="Học viên vắng"')) : ""}
             ${select("Mức tiếp thu", "level-" + student.hocVienId, { "": "Chưa đánh giá", 1: "1 / 5", 2: "2 / 5", 3: "3 / 5", 4: "4 / 5", 5: "5 / 5" }, absent ? "" : student.mucTiepThu).replace("<select ", absent ? "<select disabled " : "<select ")}
             ${select("Thái độ", "attitude-" + student.hocVienId, { "": "Chưa đánh giá", tot: "Tốt", kha: "Khá", trung_binh: "Trung bình", can_cai_thien: "Cần cải thiện" }, absent ? "" : student.thaiDo).replace("<select ", absent ? "<select disabled " : "<select ")}
-            <div class="full" data-absent-hint ${absent ? "" : "hidden"}><small class="tp-muted" style="color:var(--warn)">Học viên vắng mặt — hệ thống tự khóa chấm điểm bài tập, mức tiếp thu và thái độ (vẫn có thể ghi nhận xét buổi học nếu cần).</small></div>
-            <div class="full">${!gradeDisabled ? textarea("Nhận xét bài tập buổi trước", "comment-" + student.hocVienId, student.nhanXetBaiTap || "", 255) : `<label>Nhận xét bài tập buổi trước<textarea name="comment-${student.hocVienId}" rows="2" maxlength="255" disabled placeholder="${absent ? "Học viên vắng mặt" : "Chưa có bài tập buổi trước để chấm"}"></textarea></label>`}</div>
+            <div class="full" data-absent-hint ${absent ? "" : "hidden"}><small class="tp-muted" style="color:var(--warn)">Vắng mặt — bỏ qua chấm điểm, tiếp thu và thái độ.</small></div>
+            ${canGrade ? `<div class="full">${!gradeDisabled ? textarea("Nhận xét bài tập", "comment-" + student.hocVienId, student.nhanXetBaiTap || "", 255) : `<label>Nhận xét bài tập<textarea name="comment-${student.hocVienId}" rows="2" maxlength="255" disabled placeholder="Học viên vắng"></textarea></label>`}</div>` : ""}
             ${textarea("Nhận xét buổi học", "note-" + student.hocVienId, student.nhanXetBuoiHoc || "")}
             ${textarea("Hướng cải thiện", "improve-" + student.hocVienId, student.huongCaiThien || "")}
           </div></div></details>`;
@@ -1000,38 +1021,67 @@ window.TeachingPortal = (() => {
             )
             .join("") || empty("Ca học chưa có học viên.")
         }</div></div>
-        <p class="tp-error" data-form-error role="alert" hidden></p><div class="tp-log-footer"><button class="btn p" type="submit" name="saveMode" value="save">Lưu sổ buổi học</button><button class="btn" type="submit" name="saveMode" value="checkout" ${session.checkoutLuc ? "disabled" : ""}>Lưu sổ &amp; Check-out</button></div></fieldset></form>`
+        <p class="tp-error" data-form-error role="alert" hidden></p><div class="tp-log-footer"><button class="btn p" type="submit" name="saveMode" value="save">Lưu sổ</button><button class="btn" type="submit" name="saveMode" value="checkout" ${session.checkoutLuc ? "disabled" : ""}>Lưu &amp; Check-out</button></div></fieldset></form>`
       );
     }
 
     function availabilityCalendar() {
-      const mode = state.availabilityMode;
-      const selected = state.availabilityDate;
-      const { start, days, range, headings } = calendarPeriod(selected, mode);
       const slotsAll = Array.isArray(state.workspace?.profile?.lichRanhs)
         ? state.workspace.profile.lichRanhs
         : [];
-      const cells = Array.from({ length: days }, (_, index) => {
-        const day = addDays(start, index);
-        const weekday = ((new Date(day + "T12:00:00Z").getUTCDay() + 6) % 7) + 2;
-        const isToday = day === today();
-        const slots = slotsAll.filter((slot) => Number(slot.thu) === weekday);
-        const entries = slots
-          .map((slot) =>
-            mode === "month"
-              ? `<button type="button" class="cal-m-chip tp-free-slot" data-action="edit-availability" data-id="${slot.id}" aria-label="Sửa lịch rảnh ${time(slot.gioBatDau)}–${time(slot.gioKetThuc)}">${time(slot.gioBatDau)}–${time(slot.gioKetThuc)}</button>`
-              : `<button type="button" class="ses-card tp-free-slot" data-action="edit-availability" data-id="${slot.id}"><b class="sc-code">${time(slot.gioBatDau)}–${time(slot.gioKetThuc)}</b><span class="sc-subj">Lịch rảnh</span></button>`,
-          )
-          .join("");
-        if (mode === "month")
-          return `<div class="cal-month-cell ${isToday ? "is-today" : ""} ${day.slice(0, 7) !== selected.slice(0, 7) ? "other-month" : ""}"><div class="row-b"><b>${Number(day.slice(8))}</b><button type="button" class="tp-add-free" data-action="add-availability" data-id="${weekday}" aria-label="Thêm lịch rảnh ngày ${date(day)}">+</button></div>${entries}</div>`;
-        return `<div class="cal-day-col ${isToday ? "is-today" : ""}"><div class="cal-col-head ${isToday ? "is-today" : ""}"><div class="d-name">${headings[index]}${isToday ? '<span class="d-today-badge">Hôm nay</span>' : ""}</div><div class="d-num">${day.slice(8)}/${day.slice(5, 7)}</div></div><div class="cal-col-body">${entries}${button("+ Thêm lịch rảnh", "add-availability", weekday, "tp-add-free")}</div></div>`;
-      }).join("");
-      return `<section data-availability-calendar aria-label="Thời khóa biểu lịch rảnh"><div class="pg-head"><div><h2>Thời khóa biểu lịch rảnh</h2><p class="sub">Các khung giờ lặp lại hàng tuần. Bấm vào lịch để sửa hoặc xóa.</p></div>${button("+ Thêm lịch rảnh", "add-availability", "", "p")}</div><div class="cal-box">
-        <div class="cal-bar"><div class="row" style="gap:6px"><button type="button" class="cal-nav-btn" data-action="availability-prev">‹ Trước</button>${button("Hôm nay", "availability-today")}<button type="button" class="cal-nav-btn" data-action="availability-next">Sau ›</button></div>
-          <div><button type="button" class="cal-range-btn" data-action="availability-pick-month" title="Chọn nhanh tháng / năm">${CAL_ICON_SVG}<span>${escape(range)}</span><span style="font-size:10px;color:var(--g400)">▾</span></button></div>
-          <div class="seg"><button type="button" class="${mode === "week" ? "on" : ""}" data-action="availability-mode" data-id="week">Lịch Tuần</button><button type="button" class="${mode === "month" ? "on" : ""}" data-action="availability-mode" data-id="month">Lịch Tháng</button></div>
-        </div><div class="tp-calendar-scroll">${mode === "month" ? `<div class="tp-month-view"><div class="cal-month-head">${headings.map((label) => `<div class="cal-month-head-cell">${label}</div>`).join("")}</div><div class="cal-month-grid">${cells}</div></div>` : `<div class="cal-week-grid">${cells}</div>`}</div></div></section>`;
+      const weekdays = [
+        [2, "Thứ 2"],
+        [3, "Thứ 3"],
+        [4, "Thứ 4"],
+        [5, "Thứ 5"],
+        [6, "Thứ 6"],
+        [7, "Thứ 7"],
+        [8, "CN"],
+      ];
+      const cells = weekdays
+        .map(([weekday, label]) => {
+          const slots = slotsAll
+            .filter((slot) => Number(slot.thu) === weekday)
+            .sort((a, b) => String(a.gioBatDau).localeCompare(String(b.gioBatDau)));
+          const entries = slots
+            .map(
+              (slot) =>
+                `<button type="button" class="ses-card tp-free-slot" data-action="edit-availability" data-id="${slot.id}" style="padding:8px 10px;text-align:center"><b class="sc-code" style="font-size:12.5px">${time(slot.gioBatDau)}–${time(slot.gioKetThuc)}</b></button>`,
+            )
+            .join("");
+          return `<div class="cal-day-col"><div class="cal-col-head"><div class="d-name">${label}</div></div><div class="cal-col-body" style="min-height:130px">${entries || '<div class="cal-col-empty">—</div>'}${button("+ Thêm", "add-availability", weekday, "tp-add-free")}</div></div>`;
+        })
+        .join("");
+      return `<section data-availability-calendar aria-label="Lịch rảnh hàng tuần"><div class="pg-head" style="margin-top:8px"><div><h2>Lịch rảnh hàng tuần</h2><p class="sub">Bấm vào khung giờ để sửa hoặc xóa.</p></div>${button("+ Thêm lịch rảnh", "add-availability", "", "p")}</div><div class="cal-box"><div class="tp-calendar-scroll"><div class="cal-week-grid">${cells}</div></div></div></section>`;
+    }
+
+    function availabilitySummary() {
+      const slotsAll = Array.isArray(state.workspace?.profile?.lichRanhs)
+        ? state.workspace.profile.lichRanhs
+        : [];
+      const weekdays = [
+        [2, "Thứ 2"],
+        [3, "Thứ 3"],
+        [4, "Thứ 4"],
+        [5, "Thứ 5"],
+        [6, "Thứ 6"],
+        [7, "Thứ 7"],
+        [8, "Chủ nhật"],
+      ];
+      const grouped = weekdays
+        .map(([weekday, label]) => {
+          const list = slotsAll
+            .filter((s) => Number(s.thu) === weekday)
+            .sort((a, b) => String(a.gioBatDau).localeCompare(String(b.gioBatDau)))
+            .map((s) => `${time(s.gioBatDau)}–${time(s.gioKetThuc)}`);
+          return list.length ? `<div class="item"><span>${label}</span><b>${escape(list.join(", "))}</b></div>` : "";
+        })
+        .filter(Boolean)
+        .join("");
+      return `<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--g200)">
+        <div class="row-b" style="margin-bottom:8px"><b>Lịch rảnh hàng tuần</b>${button("Quản lý lịch rảnh", "goto-availability")}</div>
+        ${grouped || '<p class="tp-muted">Chưa đăng ký lịch rảnh.</p>'}
+      </div>`;
     }
 
     function shortCode(code) {
@@ -1049,11 +1099,7 @@ window.TeachingPortal = (() => {
         "Thao tác",
       ];
       return (
-        head(
-          screens.myclasses,
-          text.classesSubtitle,
-          button("Hồ sơ cá nhân", "profile-view"),
-        ) +
+        head(screens.myclasses, text.classesSubtitle) +
         `<div class="card">${table(
           headers,
           state.workspace.classes.map(
@@ -1066,91 +1112,91 @@ window.TeachingPortal = (() => {
     }
 
     function recruit() {
-      const openShifts = state.shiftOpenings.filter(
-        (item) => item.trangThai === "dang_mo",
+      const availableOpenings = state.shiftOpenings.filter(
+        (item) => item.trangThai === "dang_mo" && !item.donCuaToi,
       );
       const myShiftApps = state.shiftOpenings.filter((item) => item.donCuaToi);
-      const roleTagClass = cfg.role === "TRO_GIANG" ? "purple" : "i";
-      const proposalsSection = cfg.hasProposals
-        ? `<div class="card"><h2>${escape(text.proposalsHeading)}</h2>${table(
-            [
-              "Đề xuất · Yêu cầu",
-              "Học viên",
-              "Môn · Lịch học",
-              "Phản hồi bạn",
-              "Phụ huynh",
-              "Thao tác",
-            ],
-            state.proposals.map((proposal) => {
-              const pending =
-                proposal.ttNhanSu === "cho" &&
-                !["huy", "da_chot"].includes(proposal.trangThaiYeuCau);
-              return `<tr><td><b class="code-short" title="${escape(proposal.maYc)}">${escape(shortCode(proposal.maYc))}</b> <small>DX-${proposal.id}</small>${proposal.ghiChu ? `<br><small class="clamp-2">${escape(proposal.ghiChu)}</small>` : ""}</td><td>${escape(proposal.tenHocVien || proposal.hoTenLienHe || "—")}</td><td><b>${escape(proposal.tenMon)} · ${escape(proposal.tenCapLop)}</b><br><small>${(proposal.lichYeuCau || []).map((slot) => `${Number(slot.thu) === 8 ? "CN" : "T" + slot.thu} ${time(slot.gioBatDau)}–${time(slot.gioKetThuc)}`).join(", ")}${proposal.tenKhuVuc ? " · " + escape(proposal.tenKhuVuc) : ""}</small></td><td>${tag(proposal.ttNhanSu)}${proposal.lyDoTuChoiNhanSu ? `<br><small>${escape(proposal.lyDoTuChoiNhanSu)}</small>` : ""}</td><td>${tag(proposal.ttPhuHuynh)}</td><td class="act-col">${pending ? `<div class="act-row">${button("Đồng ý", "accept", proposal.id, "p")}${button("Từ chối", "reject", proposal.id)}</div>` : `<small>${escape(proposal.maLop || (proposal.trangThaiYeuCau === "da_chot" ? "Đã chốt" : "Đã ghi nhận"))}</small>`}</td></tr>`;
-            }),
-            "Chưa có đề xuất ghép lớp mới từ Giáo vụ.",
-          )}</div><div class="card"><h2>${escape(text.opportunitiesHeading)}</h2>${table(
-            [
-              "Yêu cầu · Môn · Khối",
-              "Hình thức · Khu vực",
-              "Lịch học",
-              "Mục tiêu",
-              "Thao tác",
-            ],
-            state.opportunities.map(
-              (item) =>
-                `<tr><td><b class="code-short" title="${escape(item.maYc)}">${escape(shortCode(item.maYc))}</b>${cfg.showClassType ? " " + classTypeTag(item.loaiLopMongMuon) : ""}<br><small>${escape(item.tenMon)} · ${escape(item.tenCapLop)}</small></td><td>${item.hinhThuc === "online" ? "Online" : item.hinhThuc === "offline" ? "Trực tiếp" : "Linh hoạt"}<br><small>${escape(item.tenKhuVuc || "—")}</small></td><td>${item.lichYeuCau.map((slot) => `${Number(slot.thu) === 8 ? "CN" : "T" + slot.thu} ${time(slot.gioBatDau)}–${time(slot.gioKetThuc)}`).join("<br>")}</td><td><span class="clamp-2">${escape(item.mucTieu || "—")}</span></td><td class="act-col">${button(text.applyOppBtn, "apply", item.id, "p")}</td></tr>`,
-            ),
-            text.emptyOpportunities,
-          )}</div>`
-        : "";
+      const validTabs = cfg.hasProposals
+        ? ["openings", "proposals", "opportunities", "myapps"]
+        : ["openings", "myapps"];
+      if (!validTabs.includes(state.recruitTab)) state.recruitTab = "openings";
+      const active = state.recruitTab;
 
-      return (
-        head(screens.recruit, text.recruitSubtitle, button("Tải lại", "reload")) +
-        `<div class="card"><h2>${escape(text.openShiftsHeading)}</h2>${table(
+      const tabBtn = (key, label, count) =>
+        `<button type="button" class="ec-tab ${active === key ? "on" : ""}" data-action="recruit-tab" data-id="${key}">${escape(label)} <span class="ec-count ${count ? "" : ""}">${count}</span></button>`;
+
+      const tabsBar = `<div class="ec-tabs" role="tablist">
+        ${tabBtn("openings", "Ca đang mở", availableOpenings.length)}
+        ${cfg.hasProposals ? tabBtn("proposals", "Đề xuất ghép lớp", state.proposals.length) : ""}
+        ${cfg.hasProposals ? tabBtn("opportunities", "Nhu cầu mới", state.opportunities.length) : ""}
+        ${tabBtn("myapps", "Đơn của tôi", myShiftApps.length)}
+      </div>`;
+
+      let paneHtml = "";
+      if (active === "openings") {
+        paneHtml = table(
           [
             "Đề xuất · Lớp",
             "Ca học · Địa điểm",
-            "Vị trí · Yêu cầu",
+            "Yêu cầu",
             "Điều kiện",
             "Thao tác",
           ],
-          openShifts.map((item) => {
-            const mine = item.donCuaToi;
+          availableOpenings.map((item) => {
             const place =
               item.hinhThuc === "online"
-                ? "Online"
+                ? "Trực tuyến"
                 : `${item.tenCoSo || item.diaDiem || "Trực tiếp"}${item.phongHoc ? " · " + item.phongHoc : ""}${item.tenKhuVuc ? " · " + item.tenKhuVuc : ""}`;
-            const statusCell = mine
-              ? `${tag(mine.trangThai)}${mine.lyDoTuChoi ? `<span class="tp-elig-note">Lý do: ${escape(mine.lyDoTuChoi)}</span>` : ""}`
-              : item.duDieuKien
-                ? '<span class="tag ok">Đủ điều kiện</span>'
-                : `<span class="tag r">Chưa đủ ĐK</span><span class="tp-elig-note">${escape((item.lyDoKhongDuDieuKien || []).join(" "))}</span>`;
-            const actionCell = mine
-              ? mine.trangThai === "da_duyet"
-                ? button("Xem ca", "session", item.buoiHocId, "p")
-                : '<span class="tp-muted">Đã ứng tuyển</span>'
-              : button(
-                  text.applyShiftBtn,
-                  "apply-shift",
-                  item.id,
-                  "p",
-                  !item.duDieuKien,
-                );
-            const roleBadge =
-              cfg.role === "TRO_GIANG"
-                ? `Trợ giảng (${item.soDaDuyet}/${item.soLuong})`
-                : text.roleName;
+            const statusCell = item.duDieuKien
+              ? '<span class="tag ok">Đủ điều kiện</span>'
+              : `<span class="tag r">Chưa đủ ĐK</span><span class="tp-elig-note">${escape((item.lyDoKhongDuDieuKien || []).join(" "))}</span>`;
+            const quotaNote = cfg.role === "TRO_GIANG" ? `<small>Chỉ tiêu: ${item.soDaDuyet}/${item.soLuong}</small><br>` : "";
+            const reqText = item.yeuCau || text.defaultShiftRequirement || "—";
             return `<tr>
               <td><b>${escape(item.maLop)}</b> · <span class="code-short">${escape(item.maDeXuat)}</span>${cfg.showClassType ? " " + classTypeTag(item.loaiLop) : ""}<br><small>${escape(item.tenMon)} · ${escape(item.tenCapLop)}</small></td>
               <td><b>${date(item.ngay)}</b> <small>${time(item.gioBatDau)}–${time(item.gioKetThuc)}</small><br><small>${escape(place)}</small></td>
-              <td><span class="tag ${roleTagClass}">${escape(roleBadge)}</span><br><small class="clamp-2">${escape(item.yeuCau || text.defaultShiftRequirement)}</small></td>
+              <td>${quotaNote}<span class="clamp-2">${escape(reqText)}</span></td>
               <td>${statusCell}</td>
-              <td class="act-col">${actionCell}</td>
+              <td class="act-col">${button(text.applyShiftBtn, "apply-shift", item.id, "p", !item.duDieuKien)}</td>
             </tr>`;
           }),
           text.emptyOpenShifts,
-        )}</div>
-        <div class="card"><h2>Đơn ứng tuyển ca của tôi</h2>${table(
+        );
+      } else if (active === "proposals" && cfg.hasProposals) {
+        paneHtml = table(
+          [
+            "Đề xuất · Yêu cầu",
+            "Học viên",
+            "Môn · Lịch học",
+            "Phản hồi bạn",
+            "Phụ huynh",
+            "Thao tác",
+          ],
+          state.proposals.map((proposal) => {
+            const pending =
+              proposal.ttNhanSu === "cho" &&
+              !["huy", "da_chot"].includes(proposal.trangThaiYeuCau);
+            return `<tr><td><b class="code-short" title="${escape(proposal.maYc)}">${escape(shortCode(proposal.maYc))}</b> <small>DX-${proposal.id}</small>${proposal.ghiChu ? `<br><small class="clamp-2">${escape(proposal.ghiChu)}</small>` : ""}</td><td>${escape(proposal.tenHocVien || proposal.hoTenLienHe || "—")}</td><td><b>${escape(proposal.tenMon)} · ${escape(proposal.tenCapLop)}</b><br><small>${(proposal.lichYeuCau || []).map((slot) => `${Number(slot.thu) === 8 ? "CN" : "T" + slot.thu} ${time(slot.gioBatDau)}–${time(slot.gioKetThuc)}`).join(", ")}${proposal.tenKhuVuc ? " · " + escape(proposal.tenKhuVuc) : ""}</small></td><td>${tag(proposal.ttNhanSu)}${proposal.lyDoTuChoiNhanSu ? `<br><small>${escape(proposal.lyDoTuChoiNhanSu)}</small>` : ""}</td><td>${tag(proposal.ttPhuHuynh)}</td><td class="act-col">${pending ? `<div class="act-row">${button("Đồng ý", "accept", proposal.id, "p")}${button("Từ chối", "reject", proposal.id)}</div>` : `<small>${escape(proposal.maLop || (proposal.trangThaiYeuCau === "da_chot" ? "Đã chốt" : "Đã ghi nhận"))}</small>`}</td></tr>`;
+          }),
+          "Chưa có đề xuất ghép lớp nào.",
+        );
+      } else if (active === "opportunities" && cfg.hasProposals) {
+        paneHtml = table(
+          [
+            "Yêu cầu · Môn · Khối",
+            "Hình thức · Khu vực",
+            "Lịch học",
+            "Mục tiêu",
+            "Thao tác",
+          ],
+          state.opportunities.map(
+            (item) =>
+              `<tr><td><b class="code-short" title="${escape(item.maYc)}">${escape(shortCode(item.maYc))}</b>${cfg.showClassType ? " " + classTypeTag(item.loaiLopMongMuon) : ""}<br><small>${escape(item.tenMon)} · ${escape(item.tenCapLop)}</small></td><td>${item.hinhThuc === "online" ? "Trực tuyến" : item.hinhThuc === "offline" ? "Trực tiếp" : "Linh hoạt"}<br><small>${escape(item.tenKhuVuc || "—")}</small></td><td>${item.lichYeuCau.map((slot) => `${Number(slot.thu) === 8 ? "CN" : "T" + slot.thu} ${time(slot.gioBatDau)}–${time(slot.gioKetThuc)}`).join("<br>")}</td><td><span class="clamp-2">${escape(item.mucTieu || "—")}</span></td><td class="act-col">${button(text.applyOppBtn, "apply", item.id, "p")}</td></tr>`,
+          ),
+          text.emptyOpportunities,
+        );
+      } else {
+        paneHtml = table(
           [
             "Đề xuất · Lớp",
             "Ca học",
@@ -1175,7 +1221,12 @@ window.TeachingPortal = (() => {
             </tr>`;
           }),
           "Bạn chưa gửi đơn ứng tuyển ca nào.",
-        )}</div>${proposalsSection}`
+        );
+      }
+
+      return (
+        head(screens.recruit, text.recruitSubtitle) +
+        `<div class="card ec-shell">${tabsBar}<div class="ec-pane">${paneHtml}</div></div>`
       );
     }
 
@@ -1185,10 +1236,9 @@ window.TeachingPortal = (() => {
       );
       return (
         head(
-          "Đơn từ & Yêu cầu cá nhân",
+          screens.requests,
           text.requestsSubtitle,
-          (cfg.hasProposals ? button("Đề xuất & Ứng tuyển lớp", "tab", "recruit") : "") +
-            button("+ Làm đơn mới", "request", "", "p"),
+          button("+ Làm đơn mới", "request", "", "p"),
         ) +
         `<div class="card"><div class="tp-toolbar">${select("Loại yêu cầu", "request-filter", cfg.requestFilterOptions, state.requestFilter)}</div>${
           cfg.hasProposals && state.requestFilter === "xin_lop"
@@ -1230,20 +1280,29 @@ window.TeachingPortal = (() => {
         .filter((session) => session.trangThaiCong !== "tu_choi")
         .reduce((sum, session) => sum + Number(session.soPhutTinhCong || 0), 0);
       const period = periodStatus(state.month);
+      const fmtCheckRange = (session) => {
+        if (!session.checkinLuc) return "—";
+        const inTime = session.checkinLuc.slice(11, 16);
+        if (!session.checkoutLuc) return `${inTime} – …`;
+        const sameDay = session.checkinLuc.slice(0, 10) === session.checkoutLuc.slice(0, 10);
+        return sameDay
+          ? `${inTime} – ${session.checkoutLuc.slice(11, 16)}`
+          : `${datetime(session.checkinLuc)}<br>${datetime(session.checkoutLuc)}`;
+      };
       return (
-        head("Bảng công cá nhân", "", button("In bảng công", "print")) +
-        `<div class="card"><div class="tp-toolbar">${field("Tháng", "timesheet-month", state.month, "month", "required")}<b>${Math.floor(minutes / 60)} giờ ${minutes % 60} phút · ${sessions.filter((session) => session.checkoutLuc).length} ca đã check-out · Kỳ công: ${tag(period)}</b></div>${table(
+        head(screens.paysheet, "", button("In bảng công", "print")) +
+        `<div class="card"><div class="tp-toolbar" style="align-items:center">${field("Tháng", "timesheet-month", state.month, "month", "required")}<div class="row" style="gap:8px;flex-wrap:wrap"><span class="tag ok">${Math.floor(minutes / 60)} giờ ${minutes % 60} phút</span><span class="tag i">${sessions.filter((session) => session.checkoutLuc).length} ca hoàn tất</span><span>Kỳ công: ${tag(period)}</span></div></div>${table(
           [
             "Lớp · Ngày giờ",
             "Check-in / Out",
             "Phút công",
             "Đi trễ",
-            "Trạng thái · Kỳ",
+            "Trạng thái",
             "Thao tác",
           ],
           sessions.map(
             (session) =>
-              `<tr><td><b>${escape(session.maLop)}</b> · ${date(session.ngay)}<br><small>${time(session.gioBatDau)}–${time(session.gioKetThuc)}</small></td><td><small>In: ${datetime(session.checkinLuc)}<br>Out: ${datetime(session.checkoutLuc)}</small></td><td><b>${workMinutes(session)}</b>${session.soPhutThucTe != null ? `<br><small>Hiện diện: ${escape(session.soPhutThucTe)}p</small>` : ""}</td><td>${session.checkinLuc ? (Number(session.checkinTre) ? tag("cho_duyet", "Đi trễ").replace("Chờ xử lý", "Đi trễ") : tag("hop_le", "Đúng giờ").replace("Hợp lệ", "Đúng giờ")) : "—"}</td><td>${tag(session.trangThaiCong)}<br><small>${tag(session.kyCong)}</small></td><td class="act-col"><div class="act-row">${button("Xem ca", "session", session.id)}${session.quyenYeuCau?.coTheChinhCong ? button("Điều chỉnh", "correction", session.id) : ""}</div></td></tr>`,
+              `<tr><td><b>${escape(session.maLop)}</b> · ${date(session.ngay)}<br><small>${time(session.gioBatDau)}–${time(session.gioKetThuc)}</small></td><td><small>${fmtCheckRange(session)}</small></td><td><b>${workMinutes(session)}</b>${session.soPhutThucTe != null ? `<br><small>Hiện diện: ${escape(session.soPhutThucTe)}p</small>` : ""}</td><td>${session.checkinLuc ? (Number(session.checkinTre) ? tag("cho_duyet", "Đi trễ").replace("Chờ xử lý", "Đi trễ") : tag("hop_le", "Đúng giờ").replace("Hợp lệ", "Đúng giờ")) : "—"}</td><td>${tag(session.trangThaiCong)}</td><td class="act-col"><div class="act-row">${button("Xem ca", "session", session.id)}${session.quyenYeuCau?.coTheChinhCong ? button("Điều chỉnh", "correction", session.id) : ""}</div></td></tr>`,
           ),
         )}</div>`
       );
@@ -1302,6 +1361,7 @@ window.TeachingPortal = (() => {
       if (!screens[tab]) tab = "dash";
       if (state.dirty && !window.confirm("Sổ buổi học chưa lưu. Rời trang này?"))
         return;
+      menu(false);
       state.dirty = false;
       state.materialDirty = false;
       state.tab = tab;
@@ -1337,10 +1397,10 @@ window.TeachingPortal = (() => {
           : (requestDrafts.byKey[draftKey] ?? requestDrafts.lastReason ?? "");
       modal(
         "Làm đơn mới",
-        `<form id="${p}-request-form" data-schedule-touched=""><div class="tp-form-grid"><div class="full">${select("Loại yêu cầu", "loai", cfg.requestModalOptions, type)}</div><div class="full">${select("Ca học *", "buoiHocId", Object.fromEntries(sessions.map((session) => [session.id, sessionTitle(session)])), selected?.id ?? "")}<div class="ec-info-box" data-origin-schedule style="margin-top:8px;font-size:12.5px" ${selected ? "" : "hidden"}>${originScheduleHtml(selected)}</div></div>
+        `<form id="${p}-request-form" data-schedule-touched=""><div class="tp-form-grid"><div class="full">${select("Loại yêu cầu", "loai", cfg.requestModalOptions, type)}</div><div class="full">${select("Ca học *", "buoiHocId", Object.fromEntries(sessions.map((session) => [session.id, sessionTitle(session)])), selected?.id ?? "")}</div>
         ${type === cfg.rescheduleType ? `<div class="tp-form-row-3 full">${field("Ngày đề xuất *", "ngayMoi", selected?.ngay || "", "date", "required")}${field("Giờ bắt đầu *", "gioBatDau", selected ? time(selected.gioBatDau) : "", "time", "required")}${field("Giờ kết thúc *", "gioKetThuc", selected ? time(selected.gioKetThuc) : "", "time", "required")}</div>` : ""}
         ${type === "dieu_chinh_cong" ? `<div class="full">${field("Check-in đề nghị *", "checkinMoi", selected?.checkinLuc || (selected ? selected.ngay + "T" + selected.gioBatDau : ""), "datetime-local", "required")}</div><div class="full">${field("Check-out đề nghị *", "checkoutMoi", selected?.checkoutLuc || (selected ? selected.ngay + "T" + selected.gioKetThuc : ""), "datetime-local", "required")}</div>` : ""}
-        <div class="full">${textarea("Lý do *", "lyDo", initialReason, 255)}</div></div>${!sessions.length ? empty("Chưa có ca phù hợp theo trạng thái hiện tại để gửi loại yêu cầu này.") : ""}${formFoot()}</form>`,
+        <div class="full">${textarea("Lý do *", "lyDo", initialReason, 255)}</div></div>${!sessions.length ? empty("Chưa có ca phù hợp để gửi loại yêu cầu này.") : ""}${formFoot()}</form>`,
       );
       dialog.querySelector("[name=lyDo]").required = true;
       dialog.querySelector("[name=buoiHocId]").required = true;
@@ -1555,6 +1615,12 @@ window.TeachingPortal = (() => {
         case "tab":
           if (id === "schedule") state.classFilter = "";
           return navigate(id);
+        case "recruit-tab":
+          state.recruitTab = id;
+          return render();
+        case "goto-availability":
+          AccountUI.close();
+          return navigate("myclasses");
         case "session":
           return navigate("session", id);
         case "log":
@@ -1698,7 +1764,7 @@ window.TeachingPortal = (() => {
               startTime: time(session.gioBatDau),
               endTime: time(session.gioKetThuc),
               summary: `${session.loai === "bu" ? "[Học bù] " : ""}${session.maLop} · ${session.tenMon}`,
-              location: `${formatPlace(session, "EduCenter")}${session.phongHoc ? " · " + session.phongHoc : ""}`,
+              location: formatPlaceWithRoom(session, "EduCenter"),
               description: [
                 `Lớp: ${session.tenLop}`,
                 `Vai trò: ${text.roleName}`,
@@ -1710,7 +1776,7 @@ window.TeachingPortal = (() => {
             }))
             .filter((ev) => ev.date && ev.startTime && ev.endTime);
           if (!events.length) {
-            toast("Chưa có ca dạy/hỗ trợ hiệu lực để xuất lịch (.ics).");
+            toast("Chưa có ca học hiệu lực để xuất lịch (.ics).");
             return;
           }
           const res = window.ECCalendarExport?.download(
@@ -1719,9 +1785,7 @@ window.TeachingPortal = (() => {
             `Lịch ${text.roleName} · EduCenter`,
           );
           if (res?.ok) {
-            toast(
-              `Đã xuất ${res.count} ca ra tệp ${res.filename}. Mở bằng Google Calendar / Apple Calendar để đồng bộ.`,
-            );
+            toast(`Đã xuất ${res.count} ca (${res.filename}).`);
           } else {
             toast("Không thể tạo tệp lịch (.ics).");
           }
@@ -1952,7 +2016,7 @@ window.TeachingPortal = (() => {
         validateTimeFields(event.target.form);
       if (event.target.closest(`#${p}-log-form`)) {
         state.dirty = true;
-        if (name && name.startsWith("attendance-")) {
+        if (name && (name.startsWith("attendance-") || name.startsWith("score-"))) {
           syncStudentAttendanceRow(event.target.closest("details.tp-student"));
         }
       }
@@ -2048,7 +2112,7 @@ window.TeachingPortal = (() => {
         validateTimeFields(event.target.form);
       if (event.target.closest(`#${p}-log-form`)) {
         state.dirty = true;
-        if (name && name.startsWith("attendance-")) {
+        if (name && (name.startsWith("attendance-") || name.startsWith("score-"))) {
           syncStudentAttendanceRow(event.target.closest("details.tp-student"));
         }
       }
@@ -2274,7 +2338,7 @@ window.TeachingPortal = (() => {
 
     AccountUI.setProfileView(async () => {
       await profileUpdate;
-      return availabilityCalendar();
+      return availabilitySummary();
     });
 
     load()

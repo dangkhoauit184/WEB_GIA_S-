@@ -75,7 +75,7 @@
       return `<tr>
       <td><b>${esc(row.hoTen)}</b><br><div class="row" style="gap:4px;flex-wrap:wrap;margin-top:3px">${Admin.tag(staffRoleName(row), 'i')}${publicTag}</div></td>
       <td style="overflow-wrap:anywhere"><span style="font-size:12.5px">${esc(row.email)}</span><br><small>${esc(row.sdt || '—')}</small></td>
-      <td><div class="clamp-2" style="font-size:12px" title="${esc((row.chuyenMon || row.gioiThieu || '') + (row.lichRanh ? ' · ' + row.lichRanh : ''))}">${esc(row.chuyenMon || row.gioiThieu || 'Chưa nhập chuyên môn')}<br><small style="color:var(--g500)">${esc(row.lichRanh || 'Chưa có lịch rảnh')}</small></div></td>
+      <td><div style="font-size:12px"><div class="clamp-1" title="${esc(row.chuyenMon || row.gioiThieu || '')}">${esc(row.chuyenMon || row.gioiThieu || '—')}</div><small class="clamp-1" style="color:var(--g500)" title="${esc(row.lichRanh || '')}">${esc(row.lichRanh || 'Chưa có lịch rảnh')}</small></div></td>
       <td>${isTeaching ? `<b class="mono" style="white-space:nowrap">${money(row.donGiaGioChuan)}/h</b>` : '<small style="color:var(--g500)">Văn phòng</small>'}<br>${Admin.tag(row.status === 'active' ? 'Hoạt động' : (row.status === 'pending' ? 'Chờ duyệt' : 'Khóa'), row.status === 'active' ? 'ok' : 'r')}</td>
       <td class="act-col"><div class="act-row">${isTeaching ? `<button type="button" class="btn sm p" data-act="open-teacher-profile" data-id="${row.userId}">Hồ sơ</button><button type="button" class="btn sm" data-act="toggle-public-visibility" data-id="${row.userId}" title="${isPublic ? 'Ẩn khỏi trang chủ công khai' : 'Duyệt hiển thị công khai trên trang chủ'}">${isPublic ? 'Ẩn web' : 'Duyệt web'}</button>` : ''}<button type="button" class="btn sm" data-act="toggle-staff" data-id="${row.userId}">${row.status === 'active' ? 'Khóa' : 'Mở'}</button></div></td>
     </tr>`;
@@ -187,14 +187,14 @@
           </div>
         </form>
         <div data-tp-pane="rate" hidden>
-          <div class="ec-info-box pri">Đơn giá tiền/giờ mới áp dụng từ thời điểm lưu cho các ca tương lai chưa bắt đầu; giữ nguyên đơn giá snapshot của ca đã/đang dạy.</div>
+          <div class="ec-info-box pri">Đơn giá mới áp dụng từ thời điểm lưu cho các ca tương lai chưa bắt đầu; các ca đã hoặc đang dạy giữ nguyên mức giá cũ.</div>
           <div class="ec-form-grid">
-            <label>Đơn giá hiện hành<input value="${money(p.donGiaGioChuan)}/giờ" disabled></label>
+            <label>Đơn giá hiện hành<input id="tpCurrentRate" value="${money(p.donGiaGioChuan)}/giờ" disabled></label>
             <label>Đơn giá mới (VNĐ/giờ)<input id="tpNewRate" type="number" min="0" max="999999999999" step="1000" value="${Number(p.donGiaGioChuan)}"></label>
           </div>
           <div class="modal-act">
             <button type="button" class="btn sm" data-act="close-teacher-profile">Đóng</button>
-            <button type="button" class="btn p sm" data-act="save-admin-rate">Cập nhật đơn giá giờ</button>
+            <button type="button" class="btn p sm" data-act="save-admin-rate">Cập nhật đơn giá</button>
           </div>
         </div>
       `;
@@ -243,7 +243,11 @@
     const value = Number(Admin.$('tpNewRate').value);
     if (!Number.isSafeInteger(value) || value < 0) throw new Error('Đơn giá cần là số nguyên VND không âm.');
     await Admin.api(`/api/finance/payroll/rates/${currentProfile.professional.id}`, 'PUT', { donGiaGio: value });
-    toast('Đã cập nhật đơn giá giờ và lưu lịch sử.', 'ok'); closeTeacherProfileModal(); Admin.render();
+    currentProfile.professional.donGiaGioChuan = value;
+    if (Admin.$('tpCurrentRate')) Admin.$('tpCurrentRate').value = `${money(value)}/giờ`;
+    const emp = employees.find(e => Number(e.userId) === Number(currentProfile.userId));
+    if (emp) { emp.donGiaGioChuan = value; renderStaffKpis(); renderStaff(); }
+    toast('Đã cập nhật đơn giá giờ.', 'ok');
   });
   Admin.actions({
     'open-staff-form': () => window.openStaffForm(),

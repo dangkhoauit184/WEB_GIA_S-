@@ -155,7 +155,7 @@
     if (!registrationId || !classId) return toast('Chọn đăng ký và lớp thuộc đúng khóa.','err');
     await Admin.busy(event.target.querySelector('button[type=submit]'),async () => {
       await Admin.api(`/api/academic/classes/registrations/${registrationId}/assign`,'POST',{lopId:classId});
-      closeAdminEnrollModal(); toast('Admin đã xếp lớp và lưu dấu vết.','ok'); Admin.render();
+      closeAdminEnrollModal(); toast('Đã xếp học viên vào lớp.','ok'); Admin.render();
     });
   };
 
@@ -174,7 +174,7 @@
       <td><b style="white-space:nowrap">${Admin.money(row.hocPhiSnapshot)}</b><br>${Admin.tag(row.maHd ? ({ da_thanh_toan:'Đã thu đủ', mot_phan:'Thu 1 phần', chua_thanh_toan:'Chưa thu', nhap:'Nháp' }[row.tinhTrangThu] || row.tinhTrangThu) : 'Chưa lập HĐ', row.tinhTrangThu === 'da_thanh_toan' ? 'ok' : 'w')}</td>
       <td>${row.maLop ? Admin.tag(row.maLop, 'purple') : Admin.tag('Chờ xếp lớp', 'r')}</td>
       <td>${Admin.esc(row.nguoiXep || '—')}${row.xepLuc ? `<br><small>${Admin.esc(Admin.date(row.xepLuc))}</small>` : ''}</td>
-      <td class="act-col">${['cho_xep_lop','dang_hoc'].includes(row.trangThai) ? `<button type="button" class="btn sm p" data-act="open-enroll-modal" data-id="${row.id}">${row.maLop ? 'Đổi lớp' : 'Xếp lớp'}</button>` : Admin.tag(row.trangThai)}</td>
+      <td class="act-col">${['cho_xep_lop','dang_hoc'].includes(row.trangThai) ? `<button type="button" class="btn sm p" data-act="open-enroll-modal" data-id="${row.id}">${row.maLop ? 'Đổi lớp' : 'Xếp lớp'}</button>` : Admin.tag({ hoan_thanh:'Hoàn thành', thoi_hoc:'Thôi học', huy:'Đã hủy' }[row.trangThai] || row.trangThai)}</td>
     </tr>`).join('') || empty(6);
 
     const cq = acClassQ.trim().toLowerCase();
@@ -285,6 +285,7 @@
   let formType = 'subjects';
   let editingItem = null; // { key, id }
   let searchQuery = '';
+  let catMainTab = 'catalog';
   let emailQueueData = null;
   let emailQueueError = '';
   let lastEmailRun = null;
@@ -336,11 +337,11 @@
     const smtp = emailQueueData.smtp || {};
     const items = Array.isArray(emailQueueData.items) ? emailQueueData.items : [];
     const smtpBanner = smtp.configured
-      ? `<div class="ec-info-box pri" style="margin-bottom:12px">SMTP đang cấu hình: <b>${Admin.esc(smtp.host)}:${Admin.esc(smtp.port || 587)}</b> (${Admin.esc(smtp.protocol || 'smtp')}) · Người gửi: <b>${Admin.esc(smtp.fromEmail || '—')}</b> · Nhắc lịch tự động trước <b>${Admin.esc(smtp.reminderHours || 12)} giờ</b>.</div>`
-      : `<div class="ec-info-box warn" style="margin-bottom:12px">Chưa cấu hình <b>SMTPHost</b> trên môi trường hiện tại. Hệ thống vẫn ghi nhận thông báo chờ gửi và sẽ gửi ngay khi gắn SMTP (Mailpit local hoặc Gmail SMTP).</div>`;
+      ? `<div class="ec-info-box pri" style="margin-bottom:12px">Máy chủ gửi email: <b>${Admin.esc(smtp.host)}:${Admin.esc(smtp.port || 587)}</b> · Người gửi: <b>${Admin.esc(smtp.fromEmail || '—')}</b> · Nhắc lịch trước <b>${Admin.esc(smtp.reminderHours || 12)} giờ</b>.</div>`
+      : `<div class="ec-info-box warn" style="margin-bottom:12px">Chưa cấu hình máy chủ gửi email (SMTP). Các thông báo vẫn được lưu trong hàng đợi.</div>`;
     const runHtml = lastEmailRun
       ? `<div class="ec-info-box ${(lastEmailRun.warning || Number(lastEmailRun.permanentFailed || 0) > 0) ? 'warn' : 'pri'}" id="emailQueueRunBanner" style="margin-bottom:12px">
-          <b>Kết quả lần chạy gần nhất:</b> Quét nhắc lịch <b>+${Number(lastEmailRun.reminders?.enqueuedTotal || 0)}</b> · Nhận xử lý <b>${Number(lastEmailRun.claimed || 0)}</b> · Gửi thành công <b>${Number(lastEmailRun.sent || 0)}</b> · Thử lại <b>${Number(lastEmailRun.retried || 0)}</b> · Lỗi vĩnh viễn <b>${Number(lastEmailRun.permanentFailed || 0)}</b> <small>(${Number(lastEmailRun.durationMs || 0)} ms)</small>
+          <b>Kết quả lần chạy gần nhất:</b> Quét nhắc lịch <b>+${Number(lastEmailRun.reminders?.enqueuedTotal || 0)}</b> · Đã gửi <b>${Number(lastEmailRun.sent || 0)}</b> · Chờ thử lại <b>${Number(lastEmailRun.retried || 0)}</b> · Lỗi <b>${Number(lastEmailRun.permanentFailed || 0)}</b>
           ${lastEmailRun.warning ? `<div style="margin-top:4px">${Admin.esc(lastEmailRun.warning)}</div>` : ''}
         </div>`
       : '';
@@ -348,10 +349,10 @@
       ${smtpBanner}
       ${runHtml}
       <div class="ec-kpis" style="margin-bottom:12px">
-        ${kpi('Chờ gửi', String(s.pending), 'Sẵn sàng xử lý ở lượt chạy tới', s.pending ? 'i' : 'g')}
-        ${kpi('Đã gửi thành công', String(s.sent), 'Email đã phát qua SMTP', 'g')}
-        ${kpi('Đang chờ thử lại', String(s.retrying), 'Tự động backoff theo chu kỳ', s.retrying ? 'w' : '')}
-        ${kpi('Thất bại vĩnh viễn', String(s.failedPermanent), 'Hết lượt thử hoặc thiếu email', s.failedPermanent ? 'r' : '')}
+        ${kpi('Chờ gửi', String(s.pending), 'Sẵn sàng gửi ở lượt tới', s.pending ? 'i' : 'g')}
+        ${kpi('Đã gửi', String(s.sent), 'Đã phát thành công', 'g')}
+        ${kpi('Chờ thử lại', String(s.retrying), 'Tự động thử gửi lại', s.retrying ? 'w' : '')}
+        ${kpi('Thất bại', String(s.failedPermanent), 'Hết lượt thử hoặc thiếu email', s.failedPermanent ? 'r' : '')}
       </div>
       <div class="tw">
         <table>
@@ -444,10 +445,8 @@
         const detail = key === 'branches'
           ? [item.diaChi, item.soDienThoai, item.email].filter(Boolean).join(' · ')
           : key === 'grades'
-            ? `Khối lớp chuẩn chương trình phổ thông (Cấp: ${(item.capHoc || 'PT').toUpperCase()})`
-            : key === 'rooms'
-              ? 'Phòng học / địa điểm xếp lịch giảng dạy'
-              : 'Môn học đào tạo tại trung tâm';
+            ? `Cấp học: ${(item.capHoc || 'PT').toUpperCase()}`
+            : '—';
         const isActive = item.isActive !== false;
         const haystack = `${def.title} ${code} ${name} ${detail}`.toLowerCase();
         if (searchQuery && !haystack.includes(searchQuery.toLowerCase())) return;
@@ -493,10 +492,10 @@
       <form id="catUnifiedForm" class="cat-crud-bar" data-on-submit="submit-unified-catalog">
         <div class="cat-crud-head">
           <div class="row" style="gap:8px">
-            <span class="tag ${editRow ? 'purple' : 'ok'}">${editRow ? 'Chế độ chỉnh sửa' : 'Biểu mẫu dùng chung'}</span>
-            <b style="font-size:13.5px;color:var(--g800)">${editRow ? `Cập nhật ${Admin.esc(activeDef.title)}: ${Admin.esc(editRow.tenCoSo || editRow.ten || '')}` : 'Thêm mới hoặc cập nhật nhanh mọi thuộc tính danh mục tại một nơi'}</b>
+            <span class="tag ${editRow ? 'purple' : 'ok'}">${editRow ? 'Đang sửa' : 'Thêm nhanh'}</span>
+            <b style="font-size:13.5px;color:var(--g800)">${editRow ? `${Admin.esc(activeDef.title)}: ${Admin.esc(editRow.tenCoSo || editRow.ten || '')}` : 'Thêm mới danh mục'}</b>
           </div>
-          ${editRow ? `<button type="button" class="btn sm" data-act="cancel-unified-catalog">Hủy chỉnh sửa</button>` : ''}
+          ${editRow ? `<button type="button" class="btn sm" data-act="cancel-unified-catalog">Hủy</button>` : ''}
         </div>
         <div class="cat-crud-grid">
           <div>
@@ -542,89 +541,94 @@
     };
 
     Admin.$('catContent').innerHTML = `
-      <div class="card" style="padding:0;overflow:hidden">
-        <div class="tw" style="border:0;border-radius:0">
-          <table>
-            <thead>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>Phân loại</th>
+              <th>Mã / Ký hiệu</th>
+              <th>Tên danh mục</th>
+              <th>Chi tiết</th>
+              <th>Trạng thái</th>
+              <th class="act-col">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.length ? rows.map(row => `
               <tr>
-                <th>Phân loại</th>
-                <th>Mã / Ký hiệu</th>
-                <th>Tên danh mục</th>
-                <th>Thông tin chi tiết</th>
-                <th>Trạng thái</th>
-                <th class="act-col">Thao tác</th>
+                <td>${Admin.tag(row.typeLabel, row.badge)}</td>
+                <td><b class="code-short" style="color:var(--pri-d)">${Admin.esc(row.code)}</b></td>
+                <td><b>${Admin.esc(row.name)}</b></td>
+                <td style="font-size:12px;color:var(--g600)"><span class="clamp-2" title="${Admin.esc(row.detail)}">${Admin.esc(row.detail)}</span></td>
+                <td>${Admin.tag(row.isActive ? 'Đang dùng' : 'Ngừng dùng', row.isActive ? 'ok' : 'r')}</td>
+                <td class="act-col">
+                  <div class="act-row">
+                    ${row.key !== 'rooms' ? `<button type="button" class="btn sm" data-act="start-unified-edit" data-key="${Admin.esc(row.key)}" data-id="${row.id}">Sửa</button>` : ''}
+                    ${!['rooms','grades'].includes(row.key) ? `<button type="button" class="btn sm ${row.isActive ? 'danger' : 'p'}" data-act="toggle-unified-active" data-key="${Admin.esc(row.key)}" data-id="${row.id}">${row.isActive ? 'Ngừng' : 'Mở lại'}</button>` : ''}
+                  </div>
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              ${rows.length ? rows.map(row => `
-                <tr>
-                  <td>${Admin.tag(row.typeLabel, row.badge)}</td>
-                  <td><b class="code-short" style="color:var(--pri-d)">${Admin.esc(row.code)}</b></td>
-                  <td><b>${Admin.esc(row.name)}</b></td>
-                  <td style="font-size:12px;color:var(--g600)"><span class="clamp-2" title="${Admin.esc(row.detail)}">${Admin.esc(row.detail)}</span></td>
-                  <td>${Admin.tag(row.isActive ? 'Đang dùng' : 'Ngừng dùng', row.isActive ? 'ok' : 'r')}</td>
-                  <td class="act-col">
-                    <div class="act-row">
-                      ${row.key !== 'rooms' ? `<button type="button" class="btn sm" data-act="start-unified-edit" data-key="${Admin.esc(row.key)}" data-id="${row.id}">Sửa</button>` : ''}
-                      ${!['rooms','grades'].includes(row.key) ? `<button type="button" class="btn sm ${row.isActive ? 'danger' : 'p'}" data-act="toggle-unified-active" data-key="${Admin.esc(row.key)}" data-id="${row.id}">${row.isActive ? 'Ngừng' : 'Mở lại'}</button>` : ''}
-                    </div>
-                  </td>
-                </tr>
-              `).join('') : empty(6)}
-            </tbody>
-          </table>
-        </div>
+            `).join('') : empty(6)}
+          </tbody>
+        </table>
       </div>
+    `;
 
-      <div class="card" style="margin-top:14px">
-        <div class="row-b" style="margin-bottom:10px">
-          <div>
-            <h2 style="margin:0">Cấu hình Tham số Vận hành &amp; Liên hệ Website</h2>
-            <p class="sub" style="margin-top:2px">Quản lý thời hạn nhập báo cáo buổi học, hotline/email công khai và các quy tắc chấm công chuẩn</p>
-          </div>
-        </div>
-        <div class="cat-settings-grid">
-          ${settings.map(item => {
+    const editableSettings = settings.filter(item => item.khoa === 'han_nhap_bao_cao_gio' || Boolean(customSettingMeta[item.khoa]));
+    const lockedSettings = settings.filter(item => !editableSettings.includes(item));
+    const settingsBox = Admin.$('catSettingsBox');
+    if (settingsBox) {
+      settingsBox.innerHTML = `
+        <h2 style="margin:0 0 10px">Cấu hình có thể chỉnh sửa</h2>
+        <div class="cat-settings-grid" style="margin-bottom:16px">
+          ${editableSettings.map(item => {
             const customMeta = customSettingMeta[item.khoa];
             const isNumericEditable = item.khoa === 'han_nhap_bao_cao_gio';
-            const isEditable = isNumericEditable || Boolean(customMeta);
             const friendlyTitle = customMeta?.title || settingNames[item.khoa] || item.moTa || item.khoa;
-            const displayVal = item.giaTri === '-1' ? 'Không giới hạn (-1)' : item.giaTri === 'khong' ? 'Chỉ bấm nút trên hệ thống (Không GPS/Ảnh)' : item.giaTri === '0' ? '0 phút (Tính theo giao khung lịch)' : item.giaTri;
             return `
               <div class="cat-setting-card">
-                <div class="row-b">
-                  <b style="font-size:13px;color:var(--g800)">${Admin.esc(friendlyTitle)}</b>
-                  ${isEditable ? Admin.tag('Cho phép chỉnh sửa', 'i') : Admin.tag('Quy tắc chuẩn', 'ok')}
-                </div>
-                <div style="font-size:11.5px;color:var(--g500)">${Admin.esc(item.moTa || '')}</div>
+                <b style="font-size:13px;color:var(--g800)">${Admin.esc(friendlyTitle)}</b>
                 ${isNumericEditable ? `
                   <div class="row" style="gap:8px;margin-top:4px">
-                    <input type="number" id="settingInput_${Admin.esc(item.khoa)}" min="1" max="8760" value="${Admin.esc(item.giaTri)}" style="width:120px;font-weight:700;color:var(--pri-d)">
+                    <input type="number" id="settingInput_${Admin.esc(item.khoa)}" min="1" max="8760" value="${Admin.esc(item.giaTri)}" style="width:110px;font-weight:700;color:var(--pri-d)">
                     <span style="font-size:12px;color:var(--g600)">giờ sau buổi học</span>
-                    <button type="button" class="btn sm p" style="margin-left:auto" data-act="save-inline-setting" data-key="${Admin.esc(item.khoa)}">Lưu cấu hình</button>
-                  </div>
-                ` : customMeta ? `
-                  <div class="row" style="gap:8px;margin-top:4px;flex-wrap:wrap">
-                    <input type="${Admin.esc(customMeta.type)}" id="settingInput_${Admin.esc(item.khoa)}" maxlength="${customMeta.maxLength}" value="${Admin.esc(item.giaTri || '')}" placeholder="${Admin.esc(customMeta.placeholder)}" style="flex:1;min-width:180px">
-                    <button type="button" class="btn sm p" data-act="save-inline-setting" data-key="${Admin.esc(item.khoa)}">Lưu cấu hình</button>
+                    <button type="button" class="btn sm p" style="margin-left:auto" data-act="save-inline-setting" data-key="${Admin.esc(item.khoa)}">Lưu</button>
                   </div>
                 ` : `
-                  <div class="row-b" style="margin-top:4px;padding-top:6px;border-top:1px dashed var(--g200)">
-                    <span style="font-size:12px;font-weight:600;color:var(--pri-d)">${Admin.esc(displayVal)}</span>
-                    ${String(item.giaTri) !== fixed[item.khoa] && (item.khoa in fixed) ? `<button type="button" class="btn sm" data-act="edit-admin-setting" data-key="${Admin.esc(item.khoa)}">Đồng bộ chuẩn</button>` : ''}
+                  <div class="row" style="gap:8px;margin-top:4px;flex-wrap:wrap">
+                    <input type="${Admin.esc(customMeta.type)}" id="settingInput_${Admin.esc(item.khoa)}" maxlength="${customMeta.maxLength}" value="${Admin.esc(item.giaTri || '')}" placeholder="${Admin.esc(customMeta.placeholder)}" style="flex:1;min-width:180px">
+                    <button type="button" class="btn sm p" data-act="save-inline-setting" data-key="${Admin.esc(item.khoa)}">Lưu</button>
                   </div>
                 `}
               </div>
             `;
           }).join('')}
         </div>
-      </div>
+        ${lockedSettings.length ? `<details class="rpt-how"><summary style="font-size:13px;color:var(--g700)">Quy tắc chấm công cố định (${lockedSettings.length})</summary>
+          <div class="cat-settings-grid" style="margin-top:10px">
+            ${lockedSettings.map(item => {
+              const friendlyTitle = settingNames[item.khoa] || item.moTa || item.khoa;
+              const displayVal = item.giaTri === '-1' ? 'Không giới hạn' : item.giaTri === 'khong' ? 'Bấm nút trên web (không cần GPS/ảnh)' : item.giaTri === '0' ? 'Tính trễ ngay sau giờ bắt đầu' : item.giaTri;
+              return `<div class="cat-setting-card">
+                <b style="font-size:12.5px;color:var(--g800)">${Admin.esc(friendlyTitle)}</b>
+                <div class="row-b" style="margin-top:4px">
+                  <span style="font-size:12px;font-weight:600;color:var(--pri-d)">${Admin.esc(displayVal)}</span>
+                  ${String(item.giaTri) !== fixed[item.khoa] && (item.khoa in fixed) ? `<button type="button" class="btn sm" data-act="edit-admin-setting" data-key="${Admin.esc(item.khoa)}">Đồng bộ</button>` : ''}
+                </div>
+              </div>`;
+            }).join('')}
+          </div>
+        </details>` : ''}
+      `;
+    }
 
-      <div class="card" id="adminEmailQueueCard" style="margin-top:14px">
+    const emailCard = Admin.$('adminEmailQueueCard');
+    if (emailCard) {
+      emailCard.innerHTML = `
         <div class="row-b" style="margin-bottom:12px;flex-wrap:wrap;gap:10px">
           <div>
-            <h2 style="margin:0">Hàng đợi Email &amp; Nhắc lịch tự động</h2>
-            <p class="sub" style="margin-top:2px">Theo dõi hàng đợi gửi email từ EmailWorkerService (SKIP LOCKED · retry backoff) và kích hoạt gửi ngay tại giao diện Admin</p>
+            <h2 style="margin:0">Hàng đợi Email &amp; Nhắc lịch</h2>
+            <p class="sub" style="margin-top:2px">Theo dõi trạng thái và gửi email thông báo, nhắc lịch học</p>
           </div>
           <div class="row" style="gap:8px">
             <button type="button" class="btn sm" data-act="reload-email-queue">Làm mới</button>
@@ -632,9 +636,19 @@
           </div>
         </div>
         <div id="adminEmailQueueBody"></div>
-      </div>
-    `;
-    renderEmailQueueSection();
+      `;
+      renderEmailQueueSection();
+    }
+  }
+
+  function switchCatMainTab(tab) {
+    catMainTab = tab || 'catalog';
+    const map = { catalog: 'catPaneCatalog', settings: 'catPaneSettings', email: 'catPaneEmail' };
+    Object.entries(map).forEach(([key, paneId]) => {
+      const el = Admin.$(paneId);
+      if (el) el.hidden = key !== catMainTab;
+    });
+    Admin.$('adminCatMainTabs')?.querySelectorAll('[data-cat-tab]').forEach(btn => btn.classList.toggle('on', btn.dataset.catTab === catMainTab));
   }
 
   window.onUnifiedTypeChange = function(nextType) {
@@ -734,7 +748,7 @@
     const item = catalogData.settings.find(row => row.khoa===key);
     if (key in fixed) {
       if (String(item.giaTri)===fixed[key]) return toast('Giá trị theo nghiệp vụ đã chốt.','info');
-      Admin.formDialog({title:'Áp dụng chính sách đã chốt',fields:[{name:'giaTri',label:'Giá trị theo đặc tả',value:fixed[key],disabled:true}],onSubmit:async () => {
+      Admin.formDialog({title:'Đồng bộ quy tắc chấm công',fields:[{name:'giaTri',label:'Giá trị chuẩn',value:fixed[key],disabled:true}],onSubmit:async () => {
         await Admin.api(catalog+'/settings/'+key,'PUT',{giaTri:fixed[key]}); await loadCatalog(); renderUnifiedCatalog();
       }}); return;
     }
@@ -751,7 +765,12 @@
   window.editCatItem = (key, id) => startUnifiedCatalogEdit(key, id);
   Admin.register('admin-catalog',async () => {
     await loadCatalog();
-    return {title:'Danh mục & Cấu hình',html:Admin.view('admin-catalog'),bind(){renderUnifiedCatalog(); loadEmailQueue();}};
+    return {title:'Danh mục & Cấu hình',html:Admin.view('admin-catalog'),bind(){
+      Admin.$('adminCatMainTabs')?.querySelectorAll('[data-cat-tab]').forEach(btn => btn.addEventListener('click', () => switchCatMainTab(btn.dataset.catTab)));
+      renderUnifiedCatalog();
+      switchCatMainTab(catMainTab);
+      loadEmailQueue();
+    }};
   });
   Admin.actions({
     'reload-email-queue': () => loadEmailQueue(),

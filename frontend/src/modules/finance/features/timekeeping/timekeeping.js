@@ -109,16 +109,24 @@
   Admin.actions({
     'approve-leave-or-adj': el => window.adminApproveLeaveOrAdj(el.dataset.type, Number(el.dataset.id), el.dataset.status),
   });
-  window.adminApproveLeaveOrAdj = (type, id, status) => confirmation(
-    status === 'da_duyet' ? 'Admin phê duyệt' : 'Admin từ chối',
-    type === 'class' ? 'Yêu cầu nghỉ cả lớp' : 'Yêu cầu điều chỉnh giờ công',
-    async body => {
-      const decision = { trangThai: status, ghiChu: body.ghiChu || null };
-      if (type === 'class') await AdminClassLeave.decide(id, decision);
-      else await Admin.api(`/api/finance/timekeeping/corrections/${id}/decision`, 'POST', decision);
-      toast('Đã xử lý và cập nhật dữ liệu gốc.', 'ok');
-      Admin.render();
-    },
-    [{ name:'ghiChu', label:'Ghi chú xử lý', type:'textarea', maxLength:255 }]
-  );
+  window.adminApproveLeaveOrAdj = (type, id, status) => {
+    const row = type === 'class'
+      ? classLeaves.find(r => Number(r.id) === Number(id))
+      : corrections.find(r => Number(r.id) === Number(id));
+    const detail = type === 'class'
+      ? (row ? `Đơn nghỉ cả lớp NL-${row.id} · ${row.maLop} (${Admin.date(row.ngay)}) · Người gửi: ${row.nguoiGui}` : `Đơn nghỉ cả lớp #${id}`)
+      : (row ? `Điều chỉnh công DC-${row.id} · ${row.hoTen} · ${row.maLop} (${Admin.date(row.ngay)})` : `Điều chỉnh công #${id}`);
+    confirmation(
+      status === 'da_duyet' ? 'Xác nhận phê duyệt' : 'Xác nhận từ chối',
+      detail,
+      async body => {
+        const decision = { trangThai: status, ghiChu: body.ghiChu || null };
+        if (type === 'class') await AdminClassLeave.decide(id, decision);
+        else await Admin.api(`/api/finance/timekeeping/corrections/${id}/decision`, 'POST', decision);
+        toast('Đã lưu quyết định phê duyệt.', 'ok');
+        Admin.render();
+      },
+      [{ name:'ghiChu', label:'Ghi chú', type:'textarea', maxLength:255 }]
+    );
+  };
 })();
