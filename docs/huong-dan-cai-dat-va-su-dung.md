@@ -661,6 +661,8 @@ Mở một Terminal khác để chạy lệnh tiếp theo. Khi muốn trở lạ
 
 **Đăng nhập Google.** Đặt `GOOGLE_CLIENT_ID` cho đúng môi trường và khai báo nguồn web tương ứng. Kiểm tra `GET /api/auth/google/config`. Phụ huynh mới cần đăng ký email trước khi dùng Google. Tài khoản dùng email tạm cần cập nhật địa chỉ thật để nhận OTP.
 
+**Trợ lý gợi ý nhận xét AI trên Sổ buổi học (tùy chọn).** Đặt `GEMINI_API_KEY` (khóa lấy từ Google AI Studio, lưu ở `config/server.env` hoặc biến môi trường Railway — tuyệt đối không commit vào Git) và `GEMINI_MODEL=gemini-4-hydrogen` để gọi trực tiếp **Gemini Interactions API v1**. Nếu để trống `GEMINI_API_KEY` hoặc khi mạng/API tạm gián đoạn, hệ thống tự động dùng bộ gợi ý thông minh nội bộ dựa trên điểm danh, mức tiếp thu, thái độ và xu hướng điểm 3 buổi gần nhất của học viên, đảm bảo nút **✨ Gợi ý nhận xét** và **✨ Gợi ý cả lớp** luôn hoạt động ổn định.
+
 **SePay VietQR.** Cấu hình riêng `SEPAY_ENABLED`, `SEPAY_ACCOUNT_NO`, `SEPAY_PUBLIC_URL`, `SEPAY_RECONCILE_USER_ID` và `SEPAY_API_KEY`. Dùng ID người dùng Admin cho đối soát. Giữ khóa trong biến môi trường. Cấu hình webhook HTTPS tại `POST /api/finance/tuition/sepay/webhook`. Kiểm tra trạng thái qua `GET /api/finance/tuition/sepay/status` với tài khoản được cấp quyền. Chỉ xác nhận thanh toán sau khi đối chiếu phiếu thu với giao dịch. Kết quả kiểm thử mô phỏng không chứng minh tiền đã về.
 
 **Trước khi phát hành.** Kiểm tra nhánh Railway theo dõi và cơ chế tự triển khai trước khi push hoặc merge. Cần xác nhận của chủ dự án trước khi kích hoạt triển khai production. Sau khi triển khai, đối chiếu mã commit, kiểm tra `/api/health`, `/login` và sáu cổng bằng dữ liệu demo được phép sử dụng.

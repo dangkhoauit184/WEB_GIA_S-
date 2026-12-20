@@ -9,6 +9,7 @@ $routes->get('api/people/tutors/me/sessions/(:num)', $controller.'session/$1');
 $routes->post('api/people/tutors/me/sessions/(:num)/checkin', $controller.'checkin/$1');
 $routes->post('api/people/tutors/me/sessions/(:num)/checkout', $controller.'checkout/$1');
 $routes->put('api/people/tutors/me/sessions/(:num)/log', $controller.'saveLog/$1');
+$routes->post('api/people/tutors/me/sessions/(:num)/suggest-comment', $controller.'suggestComment/$1');
 $routes->post('api/people/tutors/me/sessions/(:num)/material', $controller.'uploadMaterial/$1');
 $routes->delete('api/people/tutors/me/sessions/(:num)/material', $controller.'removeMaterial/$1');
 $routes->post('api/people/tutors/me/requests', $controller.'submitRequest');

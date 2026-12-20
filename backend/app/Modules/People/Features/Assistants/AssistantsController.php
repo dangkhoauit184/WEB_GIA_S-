@@ -28,6 +28,11 @@ final class AssistantsController extends \App\Shared\ApiController
         return $this->respond(fn() => AssistantsService::saveLog((int)$id, $this->input()));
     }
 
+    public function suggestComment($id)
+    {
+        return $this->respond(fn() => AssistantsService::suggestComment((int)$id, $this->input()));
+    }
+
     public function attendance($id)
     {
         return $this->respond(fn() => AssistantsService::attendance((int)$id, $this->input()));
