@@ -299,7 +299,7 @@ final class SessionCommentAdvisor
         }
         $teacherHint = trim((string)($ctx['ghiChuGiaoVien'] ?? ''));
         if ($teacherHint !== '') {
-            $lines[] = '- Ghi chú nhanh của giáo viên (ƯU TIÊN diễn giải tự nhiên, đầy đủ ý thành câu nhận xét sư phạm chi tiết và hướng cải thiện phù hợp): ' . $teacherHint;
+            $lines[] = '- Ghi chú riêng của giáo viên (ƯU TIÊN CAO NHẤT — viết lại toàn bộ nhanXetBuoiHoc, huongCaiThien và nhanXetBaiTap xoay quanh ghi chú này; nếu ghi chú viết không dấu, viết tắt hoặc mang tính phê bình thẳng thắn, hãy diễn đạt lại thành lời nhận xét sư phạm lịch sự, tôn trọng phụ huynh, tuyệt đối không lặp nguyên văn từ ngữ nặng nề và không viết câu khen mâu thuẫn với ghi chú): ' . $teacherHint;
         }
         $lines[] = '- Phong cách mong muốn: ' . $toneGuide;
 
@@ -410,8 +410,11 @@ final class SessionCommentAdvisor
             if (($meta['recentAbsences'] ?? 0) >= 1) {
                 $note .= ' Thời gian gần đây em nghỉ nhiều buổi nên cần theo sát để không hụt kiến thức nền.';
             }
-            if ($teacherHint !== '') {
-                $note .= ' Ghi nhận từ giáo viên: ' . self::formatSentence($teacherHint) . '.';
+            if ($hintBuckets !== null) {
+                $hintSummary = self::summarizeHintInline($hintBuckets);
+                if ($hintSummary !== '') {
+                    $note .= ' Ghi nhận từ giáo viên: ' . $hintSummary . '.';
+                }
             }
             $improve = $tone === 'chi_tiet'
                 ? "Đề nghị {$name} xem lại tài liệu {$topicPhrase}, tự làm các ví dụ mẫu và báo Giáo vụ nếu cần xếp buổi học bù cá nhân trước buổi kế tiếp."
@@ -428,8 +431,11 @@ final class SessionCommentAdvisor
 
         if ($attendance === 'vang_khong_phep') {
             $note = "{$name} vắng mặt không phép trong buổi học về {$topicPhrase}. Trung tâm kính báo để phụ huynh nắm thông tin chuyên cần của em.";
-            if ($teacherHint !== '') {
-                $note .= ' Ghi nhận từ giáo viên: ' . self::formatSentence($teacherHint) . '.';
+            if ($hintBuckets !== null) {
+                $hintSummary = self::summarizeHintInline($hintBuckets);
+                if ($hintSummary !== '') {
+                    $note .= ' Ghi nhận từ giáo viên: ' . $hintSummary . '.';
+                }
             }
             $improve = "Gia đình vui lòng phối hợp nhắc {$name} ôn bù lại kiến thức {$topicPhrase} và thông báo trước với Giáo vụ khi có việc bận đột xuất.";
             if ($hintBuckets && !empty($hintBuckets['actions'])) {
@@ -440,6 +446,30 @@ final class SessionCommentAdvisor
                 'huongCaiThien' => $improve,
                 'nhanXetBaiTap' => null,
             ];
+        }
+
+        $scoreStr = $score !== null ? self::fmtScore((float)$score) : null;
+        $trendSentence = '';
+        $shortTrend = '';
+        if ($score !== null && $meta['scoreDelta'] !== null) {
+            $delta = (float)$meta['scoreDelta'];
+            if ($delta >= 0.5) {
+                $trendSentence = ' (tăng ' . self::fmtScore($delta) . ' điểm so với buổi trước, tiến bộ rõ rệt)';
+                $shortTrend = ' (+' . self::fmtScore($delta) . 'đ so với buổi trước)';
+            } elseif ($delta <= -0.5) {
+                $trendSentence = ' (giảm ' . self::fmtScore(abs($delta)) . ' điểm so với buổi trước, cần rà soát lại lỗi sai)';
+                $shortTrend = ' (-' . self::fmtScore(abs($delta)) . 'đ so với buổi trước)';
+            } else {
+                $trendSentence = ' (giữ phong độ ổn định so với buổi trước)';
+                $shortTrend = ' (ổn định so với buổi trước)';
+            }
+        }
+
+        // Teacher-note-first mode: whenever the teacher enters a specific hint for this student,
+        // rewrite the entire feedback around that hint so individual re-suggestion always responds clearly
+        // and never contradicts the teacher's note with stale generic praise.
+        if ($hintBuckets !== null) {
+            return self::buildHintDrivenFallback($ctx, $hintBuckets, $name, $topicPhrase, $attendance, $score, $scoreStr, $trendSentence, $shortTrend, $level, $attitude, $tone);
         }
 
         $noteParts = [];
@@ -482,20 +512,7 @@ final class SessionCommentAdvisor
 
         // Score + trend observation
         $hwComment = null;
-        if ($score !== null) {
-            $scoreStr = self::fmtScore((float)$score);
-            $trendSentence = '';
-            if ($meta['scoreDelta'] !== null) {
-                $delta = (float)$meta['scoreDelta'];
-                if ($delta >= 0.5) {
-                    $trendSentence = ' (tăng ' . self::fmtScore($delta) . ' điểm so với buổi trước, tiến bộ rõ rệt)';
-                } elseif ($delta <= -0.5) {
-                    $trendSentence = ' (giảm ' . self::fmtScore(abs($delta)) . ' điểm so với buổi trước, cần rà soát lại lỗi sai)';
-                } else {
-                    $trendSentence = ' (giữ phong độ ổn định so với buổi trước)';
-                }
-            }
-
+        if ($score !== null && $scoreStr !== null) {
             if ($tone === 'chi_tiet' || $level === null) {
                 $noteParts[] = "Bài tập về nhà đạt {$scoreStr}/10{$trendSentence}.";
             }
@@ -537,37 +554,131 @@ final class SessionCommentAdvisor
             $improveParts[] = 'Rèn thêm thói quen ghi chép ngắn gọn và chủ động đặt câu hỏi ngay khi gặp vướng mắc.';
         }
 
-        // Weave teacher's quick notes into rich, natural Vietnamese feedback
-        if ($hintBuckets !== null) {
-            if (!empty($hintBuckets['strengths'])) {
-                $joined = self::joinClauses($hintBuckets['strengths'], 'subject');
-                $noteParts[] = $tone === 'khich_le'
-                    ? "Điểm rất đáng khen trong buổi là em {$joined}."
-                    : "Điểm nổi bật trong buổi là em {$joined}.";
-            }
-            if (!empty($hintBuckets['observations'])) {
-                $joined = self::joinClauses($hintBuckets['observations'], 'plain');
-                $noteParts[] = "Ghi nhận cụ thể từ giáo viên: {$joined}.";
-            }
-            if (!empty($hintBuckets['weaknesses'])) {
-                $joined = self::joinClauses($hintBuckets['weaknesses'], 'weakness');
-                $noteParts[] = "Tuy nhiên, giáo viên lưu ý em vẫn còn {$joined}.";
-            }
-            if (!empty($hintBuckets['actions'])) {
-                $joined = self::joinClauses($hintBuckets['actions'], 'action');
-                array_unshift($improveParts, "Ưu tiên cho buổi tới: em nên {$joined}.");
-            }
-            if (!empty($hintBuckets['weaknesses'])) {
-                $joined = self::joinClauses($hintBuckets['weaknesses'], 'weakness');
-                $improveParts[] = "Chú ý rà soát cẩn thận từng bước để sớm khắc phục tình trạng {$joined}.";
-            }
-            if ($hwComment !== null && (!empty($hintBuckets['weaknesses']) || !empty($hintBuckets['strengths']))) {
-                $brief = !empty($hintBuckets['weaknesses'])
-                    ? 'Lưu ý ' . self::joinClauses(array_slice($hintBuckets['weaknesses'], 0, 1), 'weakness') . '.'
-                    : 'Điểm tốt: ' . self::joinClauses(array_slice($hintBuckets['strengths'], 0, 1), 'subject') . '.';
-                if (mb_strlen($hwComment . ' ' . $brief) <= 250) {
-                    $hwComment .= ' ' . $brief;
+        return [
+            'nhanXetBuoiHoc' => implode(' ', $noteParts),
+            'huongCaiThien' => implode(' ', $improveParts),
+            'nhanXetBaiTap' => $hwComment !== null ? self::cleanString($hwComment, 255) : null,
+        ];
+    }
+
+    private static function buildHintDrivenFallback(
+        array $ctx,
+        array $hintBuckets,
+        string $name,
+        string $topicPhrase,
+        string $attendance,
+        ?float $score,
+        ?string $scoreStr,
+        string $trendSentence,
+        string $shortTrend,
+        ?int $level,
+        ?string $attitude,
+        string $tone
+    ): array {
+        $strengths = $hintBuckets['strengths'] ?? [];
+        $weaknesses = $hintBuckets['weaknesses'] ?? [];
+        $actions = $hintBuckets['actions'] ?? [];
+        $observations = $hintBuckets['observations'] ?? [];
+        $hasSevere = !empty($hintBuckets['hasSevereWeakness']);
+        $hasWeakness = !empty($weaknesses);
+        $hasStrength = !empty($strengths);
+        $hasAction = !empty($actions);
+        $hasObs = !empty($observations);
+
+        $noteParts = [];
+        $improveParts = [];
+        $hwComment = null;
+
+        $nameLower = 'em ' . ($ctx['tenGoi'] ?: 'học viên');
+        $latePrefix = $attendance === 'di_tre' ? ' (vào lớp hơi muộn)' : '';
+
+        if ($hasStrength && $hasWeakness) {
+            $strText = self::joinClauses($strengths, 'subject');
+            $weakText = self::joinClauses($weaknesses, 'weakness');
+            $noteParts[] = "Trong buổi học về {$topicPhrase}{$latePrefix}, điểm nổi bật là {$nameLower} {$strText}; tuy nhiên, giáo viên lưu ý em vẫn còn {$weakText}.";
+        } elseif ($hasWeakness) {
+            $weakText = self::joinClauses($weaknesses, 'weakness');
+            if ($hasSevere) {
+                $noteParts[] = "Trong buổi học về {$topicPhrase}{$latePrefix}, giáo viên nhận thấy {$nameLower} {$weakText}.";
+                if ($tone === 'chi_tiet') {
+                    $noteParts[] = 'Giáo viên đã hướng dẫn chậm từng bước trên lớp để em nắm lại trọng tâm bài học và theo kịp tiến độ chung.';
                 }
+            } else {
+                $noteParts[] = "Trong buổi học về {$topicPhrase}{$latePrefix}, giáo viên ghi nhận {$nameLower} vẫn còn {$weakText}.";
+            }
+        } elseif ($hasStrength) {
+            $strText = self::joinClauses($strengths, 'subject');
+            $noteParts[] = $tone === 'khich_le'
+                ? "Trong buổi học về {$topicPhrase}{$latePrefix}, điểm rất đáng khen là {$nameLower} {$strText}."
+                : "Trong buổi học về {$topicPhrase}{$latePrefix}, điểm nổi bật là {$nameLower} {$strText}.";
+        } elseif ($hasObs) {
+            $obsText = self::joinClauses($observations, 'plain');
+            $noteParts[] = "Trong buổi học về {$topicPhrase}{$latePrefix}, giáo viên ghi nhận cụ thể về {$nameLower}: {$obsText}.";
+            $observations = [];
+        } elseif ($hasAction) {
+            $actText = self::joinClauses($actions, 'action');
+            $noteParts[] = "Trong buổi học về {$topicPhrase}{$latePrefix}, {$nameLower} theo dõi bài ở mức cơ bản và giáo viên lưu ý trọng tâm buổi tới em cần {$actText}.";
+        }
+
+        if (!empty($observations)) {
+            $obsText = self::joinClauses($observations, 'plain');
+            $noteParts[] = "Ngoài ra, giáo viên ghi nhận thêm: {$obsText}.";
+        }
+
+        // Only weave score / level context when it does NOT contradict the teacher's remedial note
+        if ($score !== null && $scoreStr !== null) {
+            if ($hasSevere) {
+                $noteParts[] = "Điểm bài tập buổi trước ghi nhận {$scoreStr}/10{$shortTrend}, tuy nhiên em cần bám sát lại kiến thức trên lớp để tránh hổng bài.";
+            } elseif ($hasWeakness) {
+                $noteParts[] = "Bài tập buổi trước đạt {$scoreStr}/10{$shortTrend}, cần rà soát kỹ các lỗi giáo viên đã lưu ý để giữ phong độ ổn định.";
+            } else {
+                $noteParts[] = "Bài tập về nhà đạt {$scoreStr}/10{$trendSentence}.";
+            }
+
+            if (!empty($ctx['coBaiTapTruoc'])) {
+                if ($hasSevere) {
+                    $hwComment = "Ghi nhận điểm bài tập {$scoreStr}/10; lưu ý em cần củng cố lại kiến thức nền và rà soát kỹ từng bước theo nhắc nhở của giáo viên.";
+                } elseif ($hasWeakness) {
+                    $firstWeak = self::joinClauses(array_slice($weaknesses, 0, 1), 'weakness');
+                    $hwComment = "Đạt {$scoreStr}/10{$shortTrend}; lưu ý khắc phục tình trạng {$firstWeak}.";
+                } elseif ($hasStrength) {
+                    $firstStr = self::joinClauses(array_slice($strengths, 0, 1), 'subject');
+                    $hwComment = "Đạt {$scoreStr}/10{$shortTrend}; điểm tốt là em {$firstStr}.";
+                } else {
+                    $hwComment = "Ghi nhận bài tập đạt {$scoreStr}/10{$shortTrend}; xem thêm ghi chú cụ thể của giáo viên ở nhận xét buổi học.";
+                }
+            }
+        } elseif (!$hasWeakness && $level !== null) {
+            if ($level >= 4) {
+                $noteParts[] = "Mức độ tiếp thu chung trên lớp đạt {$level}/5, nắm khá chắc nội dung trọng tâm.";
+            } elseif ($level === 3) {
+                $noteParts[] = 'Mức độ tiếp thu đạt 3/5, cần thêm thời gian thực hành để thao tác chắc tay hơn.';
+            } else {
+                $noteParts[] = "Mức độ tiếp thu hiện ở mức {$level}/5, cần được hướng dẫn kỹ lại các bước cơ bản.";
+            }
+        }
+
+        // Build improvement plan strictly centered on teacher's hint
+        if ($attendance === 'di_tre') {
+            $improveParts[] = 'Sắp xếp thời gian vào lớp đúng giờ hơn để theo dõi đầy đủ từ đầu buổi.';
+        }
+        if ($hasAction) {
+            $actText = self::joinClauses($actions, 'action');
+            $improveParts[] = "Ưu tiên cho buổi tới: em nên {$actText}.";
+        }
+        if ($hasWeakness) {
+            if ($hasSevere) {
+                $improveParts[] = "Gia đình vui lòng phối hợp nhắc {$nameLower} ôn lại kiến thức nền tảng của {$topicPhrase}, làm lại các dạng bài cơ bản từng bước và chủ động hỏi giáo viên ngay khi gặp chỗ chưa hiểu.";
+            } else {
+                $weakText = self::joinClauses($weaknesses, 'weakness');
+                $improveParts[] = "Chú ý rà soát cẩn thận từng bước khi làm bài {$topicPhrase} để sớm khắc phục tình trạng {$weakText}.";
+            }
+        } elseif (!$hasAction) {
+            if ($hasStrength) {
+                $firstStr = self::joinClauses(array_slice($strengths, 0, 1), 'subject');
+                $improveParts[] = "Tiếp tục phát huy điểm mạnh ({$firstStr}) và luyện thêm các bài vận dụng của {$topicPhrase} trong buổi tới.";
+            } else {
+                $improveParts[] = "Giáo viên sẽ tiếp tục theo sát theo ghi nhận trên để {$nameLower} giữ vững tiến độ với {$topicPhrase} trong buổi tới.";
             }
         }
 
@@ -576,6 +687,18 @@ final class SessionCommentAdvisor
             'huongCaiThien' => implode(' ', $improveParts),
             'nhanXetBaiTap' => $hwComment !== null ? self::cleanString($hwComment, 255) : null,
         ];
+    }
+
+    private static function summarizeHintInline(array $hintBuckets): string
+    {
+        $parts = [];
+        foreach (['observations', 'weaknesses', 'strengths', 'actions'] as $key) {
+            if (!empty($hintBuckets[$key])) {
+                $mode = $key === 'actions' ? 'action' : ($key === 'weaknesses' ? 'weakness' : ($key === 'strengths' ? 'subject' : 'plain'));
+                $parts[] = self::joinClauses($hintBuckets[$key], $mode);
+            }
+        }
+        return implode('; ', array_filter($parts));
     }
 
     public static function parseTeacherHint(string $rawHint): array
@@ -588,8 +711,8 @@ final class SessionCommentAdvisor
             if ($chunk === '') {
                 continue;
             }
-            // Split contrasting phrases like "làm nhanh đại số nhưng hay nhầm dấu trừ"
-            $subParts = preg_split('/\s+(?:nhưng|tuy nhiên|nhưng mà)\s+/iu', $chunk) ?: [$chunk];
+            // Split contrasting phrases (accented or unaccented) like "lam nhanh nhung hay nham dau tru"
+            $subParts = preg_split('/\s+(?:nhưng\s+mà|nhưng|tuy\s+nhiên|nhung\s+ma|nhung|tuy\s+nhien)\s+/iu', $chunk) ?: [$chunk];
             foreach ($subParts as $sub) {
                 $sub = trim($sub, " \t\n\r\0\x0B-•*.,;");
                 if ($sub !== '') {
@@ -603,25 +726,151 @@ final class SessionCommentAdvisor
             'weaknesses' => [],
             'actions' => [],
             'observations' => [],
+            'hasSevereWeakness' => false,
         ];
 
-        $actionPattern = '/(^|\s)(cần|nên|luyện|ôn|làm thêm|xem lại|học thuộc|rèn|bổ sung|củng cố|khắc phục|nhắc|đọc kỹ|kiểm tra lại|tập trung vào)(\s|$)/iu';
-        $weaknessPattern = '/(^|\s)(nhầm|quên|sai|chậm|yếu|chưa|hổng|khó|lỗi|thiếu|mất tập trung|lơ là|cẩu thả|vội|lúng túng|tắt|run|ngại|chép|hơi|kém|hay bỏ|bỏ sót)(\s|$)/iu';
-        $strengthPattern = '/(^|\s)(tốt|giỏi|khá|chắc|nhanh|hiểu|tập trung|chủ động|tiến bộ|cẩn thận|đúng|hăng hái|tích cực|làm được|làm hết|vững|nắm|chăm|sáng tạo|tự tin|nhớ bài|rõ ràng|đầy đủ|hoàn thành|xuất sắc)(\s|$)/iu';
-
         foreach ($clauses as $clause) {
-            if (preg_match($actionPattern, $clause)) {
-                $buckets['actions'][] = $clause;
-            } elseif (preg_match($weaknessPattern, $clause)) {
-                $buckets['weaknesses'][] = $clause;
-            } elseif (preg_match($strengthPattern, $clause)) {
-                $buckets['strengths'][] = $clause;
-            } else {
-                $buckets['observations'][] = $clause;
+            $classified = self::classifyAndPolishClause($clause);
+            $buckets[$classified['bucket']][] = $classified['text'];
+            if (!empty($classified['severe'])) {
+                $buckets['hasSevereWeakness'] = true;
             }
         }
 
         return $buckets;
+    }
+
+    /**
+     * Classify a teacher note clause (accented or unaccented Vietnamese) and convert blunt/slang
+     * shorthand into respectful pedagogical Vietnamese suitable for parents.
+     *
+     * @return array{bucket:string, text:string, severe:bool}
+     */
+    private static function classifyAndPolishClause(string $clause): array
+    {
+        $folded = self::foldVi($clause);
+
+        // 1. Severe / blunt / colloquial negative shorthand -> respectful pedagogical rephrasing
+        // Check sleepy/tired phrases before standalone "ngu" so "ngủ gật" / "buồn ngủ" is never misread
+        if (preg_match('/(^|\s)(buon\s+ngu|ngu\s+gat|hay\s+ngu|ngu\s+trong\s+gio)(\s|$)/', $folded)) {
+            return ['bucket' => 'weaknesses', 'text' => 'có biểu hiện mệt mỏi, buồn ngủ trong giờ học nên giảm tập trung', 'severe' => true];
+        }
+
+        $hasAccentedSleepWord = (bool)preg_match('/(^|\s)ng[ủũụ](\s|$)/iu', $clause);
+        $severeMap = [
+            '/(^|\s)(hoc\s+ngu|hoc\s+dot|qua\s+ngu|qua\s+dot|dot|khong\s+biet\s+gi|k\s+biet\s+gi|ko\s+biet\s+gi|khong\s+hieu\s+gi|ko\s+hieu\s+gi|mat\s+goc|hong\s+kien\s+thuc|hong\s+nen)(\s|$)/' =>
+                'gặp nhiều khó khăn trong việc tiếp thu bài mới và đang hổng một số kiến thức nền tảng',
+            '/(^|\s)(luoi\s+hoc|luoi\s+lam\s+bai|luoi\s+nhac|luoi|khong\s+chiu\s+hoc|ko\s+chiu\s+hoc)(\s|$)/' =>
+                'chưa thật sự chủ động và cần rèn thói quen tự học đều đặn hơn',
+            '/(^|\s)(quay\s+pha|pha\s+lop|nghich\s+ngom|nghich|mat\s+trat\s+tu|noi\s+chuyen\s+rieng|hay\s+noi\s+chuyen|noi\s+chuyen|bam\s+dien\s+thoai|choi\s+game|mat\s+tap\s+trung|khong\s+tap\s+trung|ko\s+tap\s+trung|k\s+tap\s+trung|lo\s+la)(\s|$)/' =>
+                'còn mất tập trung trong giờ học, cần rèn thêm kỷ luật và sự chú ý khi nghe giảng',
+            '/(^|\s)(khong\s+lam\s+bai|ko\s+lam\s+bai|k\s+lam\s+bai|chua\s+lam\s+bai|khong\s+lam\s+btvn|chua\s+lam\s+btvn|quen\s+lam\s+bai|bo\s+bai\s+tap)(\s|$)/' =>
+                'chưa hoàn thành đầy đủ bài tập về nhà được giao',
+            '/(^|\s)(hoc\s+yeu|hoc\s+kem|qua\s+yeu|qua\s+kem|tiep\s+thu\s+cham|hieu\s+cham|cham\s+hieu)(\s|$)/' =>
+                'tiếp thu kiến thức mới còn chậm và cần giáo viên hướng dẫn kỹ từng bước',
+            '/(^|\s)(lam\s+au|trinh\s+bay\s+au|cau\s+tha|viet\s+xau|trinh\s+bay\s+xau|lam\s+voi)(\s|$)/' =>
+                'trình bày bài làm còn vội vàng, thiếu cẩn thận ở các bước biến đổi',
+        ];
+        if (!$hasAccentedSleepWord && preg_match('/(^|\s)ngu(\s|$)/', $folded)) {
+            return ['bucket' => 'weaknesses', 'text' => 'gặp nhiều khó khăn trong việc tiếp thu bài mới và đang hổng một số kiến thức nền tảng', 'severe' => true];
+        }
+        foreach ($severeMap as $pattern => $polished) {
+            if (preg_match($pattern, $folded)) {
+                return ['bucket' => 'weaknesses', 'text' => $polished, 'severe' => true];
+            }
+        }
+
+        // 2. Action cues (avoid confusing "cẩn thận" / "ổn định" with "cần" / "ôn")
+        $actionPattern = '/(^|\s)(can(?!\s+than\b)|nen|luyen|on\s+(?:lai|them|tap|bai|ky|kien|cong|ly)|lam\s+them|xem\s+lai|hoc\s+thuoc|ren|bo\s+sung|cung\s+co|khac\s+phuc|nhac|doc\s+ky|kiem\s+tra\s+lai|tap\s+trung\s+vao)(\s|$)/';
+        if (preg_match($actionPattern, $folded)) {
+            return ['bucket' => 'actions', 'text' => self::restoreUnaccentedSnippet($clause, $folded), 'severe' => false];
+        }
+
+        // 3. Positive idioms whose folded ASCII collides with weakness words ("chăm chỉ", "chịu khó", "trả lời tốt", "ghi chép cẩn thận")
+        if (preg_match('/(^|\s)(chăm|cham\s+(?:chi|hoc|ngoan)|chiu\s+kho|ghi\s+chep\s+(?:day\s+du|can\s+than|tot|sach)|tra\s+loi\s+(?:tot|nhanh|dung|hay))(\s|$)/iu', $clause)
+            || preg_match('/(^|\s)(cham\s+(?:chi|hoc|ngoan)|chiu\s+kho|ghi\s+chep\s+(?:day\s+du|can\s+than|tot|sach)|tra\s+loi\s+(?:tot|nhanh|dung|hay))(\s|$)/', $folded)) {
+            return ['bucket' => 'strengths', 'text' => self::restoreUnaccentedSnippet($clause, $folded), 'severe' => false];
+        }
+
+        // 4. Regular weakness cues (homograph-safe on folded ASCII)
+        $weaknessPattern = '/(^|\s)(nham|quen(?!\s+thuoc\b)|sai|cham(?!\s+(?:chi|hoc|ngoan)\b)|yeu(?!\s+thich\b)|chua|hong|kho(?!\s+khan\s+khong)|(?<!tra\s)loi|thieu|voi\s+vang|lung\s+tung|lam\s+tat|run|ngai|hay\s+chep|hoi\s+(?:cham|yeu|voi|kem|lung|sot|thieu|met)|kem(?!\s+1)|hay\s+bo|bo\s+sot|khong\s+hieu|ko\s+hieu|chua\s+hieu|chua\s+vung|chua\s+thuoc|hay\s+sai)(\s|$)/';
+        if (preg_match($weaknessPattern, $folded) || preg_match('/(^|\s)vội(\s|$)/iu', $clause)) {
+            $isSevere = (bool)preg_match('/(^|\s)(yeu(?!\s+thich\b)|kem(?!\s+1)|hong|khong\s+hieu|ko\s+hieu|chua\s+hieu)(\s|$)/', $folded);
+            return ['bucket' => 'weaknesses', 'text' => self::restoreUnaccentedSnippet($clause, $folded), 'severe' => $isSevere];
+        }
+
+        // 5. Strength cues (matched on folded ASCII)
+        $strengthPattern = '/(^|\s)(tot|gioi|kha|chac|nhanh|hieu|tap\s+trung|chu\s+dong|tien\s+bo|can\s+than|on\s+dinh|kha\s+on|tam\s+on|dung|hang\s+hai|tich\s+cuc|lam\s+duoc|lam\s+het|vung|nam|cham\s+chi|ngoan|sang\s+tao|tu\s+tin|nho\s+bai|ro\s+rang|day\s+du|hoan\s+thanh|xuat\s+sac)(\s|$)/';
+        if (preg_match($strengthPattern, $folded)) {
+            return ['bucket' => 'strengths', 'text' => self::restoreUnaccentedSnippet($clause, $folded), 'severe' => false];
+        }
+
+        return ['bucket' => 'observations', 'text' => $clause, 'severe' => false];
+    }
+
+    private static function restoreUnaccentedSnippet(string $raw, string $folded): string
+    {
+        // Only apply light phrase restoration if teacher typed pure ASCII (no Vietnamese accents)
+        if ($raw !== $folded && mb_strtolower($raw) !== $folded) {
+            return $raw;
+        }
+        $replacements = [
+            '/\bhay quen dau tru\b/i' => 'hay quên dấu trừ',
+            '/\bhay nham dau tru\b/i' => 'hay nhầm dấu trừ',
+            '/\bhay quen dau\b/i' => 'hay quên dấu',
+            '/\bhay nham dau\b/i' => 'hay nhầm dấu',
+            '/\bnham dau\b/i' => 'nhầm dấu',
+            '/\bquen dau\b/i' => 'quên dấu',
+            '/\btinh nham\b/i' => 'tính nhầm',
+            '/\btinh sai\b/i' => 'tính sai',
+            '/\bchua thuoc cong thuc\b/i' => 'chưa thuộc công thức',
+            '/\bchua vung\b/i' => 'chưa vững',
+            '/\bchua hieu\b/i' => 'chưa hiểu kỹ',
+            '/\blam cham\b/i' => 'làm bài còn chậm',
+            '/\blam tot\b/i' => 'làm tốt',
+            '/\bhoc gioi\b/i' => 'học giỏi',
+            '/\bhoc tot\b/i' => 'học tốt',
+            '/\bhieu nhanh\b/i' => 'hiểu bài nhanh',
+            '/\btien bo\b/i' => 'tiến bộ rõ rệt',
+            '/\bcham chi\b/i' => 'chăm chỉ',
+            '/\bcan luyen them\b/i' => 'cần luyện thêm',
+            '/\bcan on lai\b/i' => 'cần ôn lại',
+            '/\bcan on them\b/i' => 'cần ôn thêm',
+            '/\bluyen them\b/i' => 'luyện thêm',
+            '/\bon lai\b/i' => 'ôn lại',
+            '/\blam them\b/i' => 'làm thêm',
+            '/\bdai so\b/i' => 'đại số',
+            '/\bhinh hoc\b/i' => 'hình học',
+            '/\bphuong trinh\b/i' => 'phương trình',
+            '/\btham so\b/i' => 'tham số',
+            '/\bcong thuc\b/i' => 'công thức',
+            '/\bbai tap\b/i' => 'bài tập',
+            '/\bkien thuc\b/i' => 'kiến thức',
+            '/\btrinh bay\b/i' => 'trình bày',
+            '/\bcan than\b/i' => 'cẩn thận',
+        ];
+        return (string)preg_replace(array_keys($replacements), array_values($replacements), $raw);
+    }
+
+    private static function foldVi(string $text): string
+    {
+        $lower = mb_strtolower($text, 'UTF-8');
+        static $map = [
+            'à'=>'a','á'=>'a','ạ'=>'a','ả'=>'a','ã'=>'a',
+            'ă'=>'a','ằ'=>'a','ắ'=>'a','ặ'=>'a','ẳ'=>'a','ẵ'=>'a',
+            'â'=>'a','ầ'=>'a','ấ'=>'a','ậ'=>'a','ẩ'=>'a','ẫ'=>'a',
+            'đ'=>'d',
+            'è'=>'e','é'=>'e','ẹ'=>'e','ẻ'=>'e','ẽ'=>'e',
+            'ê'=>'e','ề'=>'e','ế'=>'e','ệ'=>'e','ể'=>'e','ễ'=>'e',
+            'ì'=>'i','í'=>'i','ị'=>'i','ỉ'=>'i','ĩ'=>'i',
+            'ò'=>'o','ó'=>'o','ọ'=>'o','ỏ'=>'o','õ'=>'o',
+            'ô'=>'o','ồ'=>'o','ố'=>'o','ộ'=>'o','ổ'=>'o','ỗ'=>'o',
+            'ơ'=>'o','ờ'=>'o','ớ'=>'o','ợ'=>'o','ở'=>'o','ỡ'=>'o',
+            'ù'=>'u','ú'=>'u','ụ'=>'u','ủ'=>'u','ũ'=>'u',
+            'ư'=>'u','ừ'=>'u','ứ'=>'u','ự'=>'u','ử'=>'u','ữ'=>'u',
+            'ỳ'=>'y','ý'=>'y','ỵ'=>'y','ỷ'=>'y','ỹ'=>'y',
+        ];
+        return strtr($lower, $map);
     }
 
     private static function joinClauses(array $items, string $mode): string

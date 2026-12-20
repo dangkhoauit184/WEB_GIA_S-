@@ -214,13 +214,18 @@ final class Portal extends \CodeIgniter\Controller
         $path = realpath($root.'/'.$relative);
         $types = ['html'=>'text/html', 'js'=>'application/javascript', 'css'=>'text/css',
             'png'=>'image/png', 'jpg'=>'image/jpeg', 'jpeg'=>'image/jpeg', 'webp'=>'image/webp',
-            'svg'=>'image/svg+xml', 'ico'=>'image/x-icon', 'woff'=>'font/woff', 'woff2'=>'font/woff2'];
+            'svg'=>'image/svg+xml', 'ico'=>'image/x-icon', 'woff'=>'font/woff', 'woff2'=>'font/woff2',
+            'pdf'=>'application/pdf'];
         $extension = strtolower(pathinfo($path ?: '', PATHINFO_EXTENSION));
         if ($path === false || !str_starts_with($path, $root.DIRECTORY_SEPARATOR) || !is_file($path) || !isset($types[$extension])) {
             return $this->response->setStatusCode(404);
         }
         $charset = in_array($extension, ['html', 'js', 'css', 'svg'], true) ? 'UTF-8' : null;
-        return $this->serveStaticFile($path, $types[$extension], $charset);
+        $resp = $this->serveStaticFile($path, $types[$extension], $charset);
+        if ($extension === 'pdf') {
+            $resp->setHeader('Content-Disposition', 'inline; filename="'.basename($path).'"');
+        }
+        return $resp;
     }
 
     public function administrationAsset(string $name)

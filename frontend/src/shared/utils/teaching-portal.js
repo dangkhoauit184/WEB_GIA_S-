@@ -1014,7 +1014,7 @@ window.TeachingPortal = (() => {
                  <b style="display:block;margin-top:6px">${escape(selectedPrev.tieuDe)}</b>
                  ${selectedPrev.noiDung ? `<p class="tp-muted" style="margin:4px 0 0">${escape(selectedPrev.noiDung)}</p>` : ""}</div>`
             }
-            <div class="tp-actions" style="margin-top:8px">${link(selectedPrev?.fileDeBaiUrl, "Xem đề bài buổi trước")}</div>
+            <div class="tp-actions" style="margin-top:8px" data-prev-hw-link>${link(selectedPrev?.fileDeBaiUrl, "Xem đề bài buổi trước")}</div>
           </div>`
         : savedHwId
           ? `<input type="hidden" name="baiTapChamId" value="${escape(savedHwId)}"><p class="tp-muted">Đang hiển thị kết quả chấm bài tập đã lưu của buổi học này.</p>`
@@ -2081,9 +2081,11 @@ window.TeachingPortal = (() => {
             const res = await requestCommentSuggestion(Number(id));
             if (res?.ok) {
               toast(
-                res.source === "gemini"
-                  ? "Đã tạo gợi ý bằng Gemini AI — bạn có thể chỉnh sửa trước khi Lưu sổ."
-                  : "Đã tạo gợi ý nhận xét — bạn có thể chỉnh sửa trước khi Lưu sổ.",
+                res.usedHint
+                  ? "Đã cập nhật nhận xét theo ghi chú riêng — bạn có thể chỉnh sửa trước khi Lưu sổ."
+                  : res.source === "gemini"
+                    ? "Đã tạo gợi ý bằng Gemini AI — bạn có thể chỉnh sửa trước khi Lưu sổ."
+                    : "Đã tạo gợi ý nhận xét — bạn có thể chỉnh sửa trước khi Lưu sổ.",
               );
             }
           } finally {
@@ -2265,7 +2267,11 @@ window.TeachingPortal = (() => {
         statusEl.hidden = false;
       }
 
-      return { ok: true, source: data.source || "smart_template" };
+      return {
+        ok: true,
+        source: data.source || "smart_template",
+        usedHint: Boolean(data.contextUsed?.coGhiChuGiaoVien),
+      };
     }
 
     function updatePickedFileLabel(target) {
@@ -2465,6 +2471,16 @@ window.TeachingPortal = (() => {
         state.dirty = true;
         const errEl = document.querySelector(`#${p}-log-form [data-form-error]`);
         if (errEl) errEl.hidden = true;
+        if (name === "baiTapChamId") {
+          const prevList = Array.isArray(state.detail?.danhSachBaiTapTruoc)
+            ? state.detail.danhSachBaiTapTruoc
+            : [];
+          const pickedHw = prevList.find((item) => String(item.id) === String(value));
+          const linkBox = document.querySelector(`#${p}-log-form [data-prev-hw-link]`);
+          if (linkBox) {
+            linkBox.innerHTML = link(pickedHw?.fileDeBaiUrl, "Xem đề bài buổi trước");
+          }
+        }
         if (name && (name.startsWith("attendance-") || name.startsWith("score-"))) {
           syncStudentAttendanceRow(event.target.closest("details.tp-student"));
         }
@@ -2564,6 +2580,16 @@ window.TeachingPortal = (() => {
         state.dirty = true;
         const errEl = document.querySelector(`#${p}-log-form [data-form-error]`);
         if (errEl) errEl.hidden = true;
+        if (name === "baiTapChamId") {
+          const prevList = Array.isArray(state.detail?.danhSachBaiTapTruoc)
+            ? state.detail.danhSachBaiTapTruoc
+            : [];
+          const pickedHw = prevList.find((item) => String(item.id) === String(value));
+          const linkBox = document.querySelector(`#${p}-log-form [data-prev-hw-link]`);
+          if (linkBox) {
+            linkBox.innerHTML = link(pickedHw?.fileDeBaiUrl, "Xem đề bài buổi trước");
+          }
+        }
         if (name && (name.startsWith("attendance-") || name.startsWith("score-"))) {
           syncStudentAttendanceRow(event.target.closest("details.tp-student"));
         }
