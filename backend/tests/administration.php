@@ -517,7 +517,9 @@ try {
     $deleteBody=array_replace($staffSessionBody,['ngay'=>$deleteDate,'coSoId'=>$intakeCampusA['id'],'phongHoc'=>'DELETE-'.$suffix]);
     $deletable=requestOk('/api/academic/scheduling/operations-sessions','POST',$deleteBody,$staffToken,201)['ids'][0];
     check((int)Store::one('SELECT co_so_id FROM buoi_hoc WHERE id=?',[$deletable])['co_so_id']===$intakeCampusA['id'],'session stores chosen campus');
-    requestOk('/api/academic/scheduling/operations-sessions/'.$deletable,'PUT',array_replace($deleteBody,['coSoId'=>null]),$staffToken);
+    check(http('/api/academic/scheduling/operations-sessions/'.$deletable,'PUT',array_replace($deleteBody,['coSoId'=>null]),$staffToken)[0]===400,'staff cannot keep a campus room when switching to home');
+    check((int)Store::one('SELECT co_so_id FROM buoi_hoc WHERE id=?',[$deletable])['co_so_id']===$intakeCampusA['id'],'invalid switch leaves existing campus unchanged');
+    requestOk('/api/academic/scheduling/operations-sessions/'.$deletable,'PUT',array_replace($deleteBody,['coSoId'=>null,'phongHoc'=>null]),$staffToken);
     check(Store::one('SELECT co_so_id FROM buoi_hoc WHERE id=?',[$deletable])['co_so_id']===null,'explicit home location clears campus even when class belongs to a campus');
     $listedDelete=array_values(array_filter(requestOk('/api/academic/scheduling/sessions?lopId='.$staffClass['id'],'GET',null,$staffToken),fn($row)=>$row['id']===$deletable))[0];
     check($listedDelete['chuaBatDau']===true,'server exposes unstarted scheduling state');
@@ -675,6 +677,10 @@ try {
         'lopId'=>$onlineTutorClass['id'],'ngay'=>$homeOnOnlineDate,'gioBatDau'=>'14:00','gioKetThuc'=>'16:00',
         'userId'=>$intakeTeacher2['userId'],'troGiangIds'=>[],'isOnline'=>false,'coSoId'=>null,'phongHoc'=>null,'repeatCount'=>1
     ],$token,201)['ids'][0];
+    check(http('/api/academic/scheduling/admin-sessions/'.$homeOnOnlineId,'PUT',[
+        'lopId'=>$onlineTutorClass['id'],'ngay'=>$homeOnOnlineDate,'gioBatDau'=>'14:00','gioKetThuc'=>'16:00',
+        'userId'=>$intakeTeacher2['userId'],'troGiangIds'=>[],'isOnline'=>false,'coSoId'=>null,'phongHoc'=>'Phong-'.$suffix,'repeatCount'=>1
+    ],$token)[0]===400,'PUT student-home session rejects a campus room');
     $homeStored=Store::one('SELECT co_so_id,phong_hoc FROM buoi_hoc WHERE id=?',[$homeOnOnlineId]);
     check($homeStored['co_so_id']===null && $homeStored['phong_hoc']==='Tại nhà học viên','Offline student-home session on an Online class stores explicit home marker');
     $roomNamesAfterHome=array_map(fn($r)=>mb_strtolower(trim((string)$r['ten'])),requestOk($catalog.'/rooms','GET',null,$token));
@@ -704,6 +710,9 @@ try {
         'buoi_hoc_id'=>$pastTargetSession,'doi_tuong'=>'day_chinh','nguoi_gui_id'=>$intakeTeacher2['userId'],
         'ly_do'=>'[Đổi lịch] Xin dời nhưng giáo vụ duyệt trễ · Đề xuất '.$stalePastDay.' 18:00:00–20:00:00'
     ]);
+    $pendingList=requestOk('/api/academic/leave-requests/personal','GET',null,$staffToken);
+    $preview=array_column($pendingList,null,'id')[$staleLeaveId];
+    check($preview['ngay']===$pastTargetSessionDate && $preview['lichDeXuat']===['ngay'=>$stalePastDay,'gioBatDau'=>'18:00:00','gioKetThuc'=>'20:00:00'],'personal requests expose current and proposed schedules');
     [$staleStatus,$staleBody]=http('/api/academic/leave-requests/personal/'.$staleLeaveId.'/decide','POST',['trangThai'=>'da_duyet'],$staffToken);
     check($staleStatus===409 && str_contains($staleBody['message']??'','đã qua'),'approving reschedule to a past date/time is rejected with clear 409 message');
     $collideLeaveId=Store::insert('don_xin_nghi',[

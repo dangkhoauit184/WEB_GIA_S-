@@ -43,12 +43,17 @@ window.AdminClassLeave = {
       const rejected = button.dataset.action === 'reject-personal';
       const target = requests.find(item => String(item.id) === String(button.dataset.id));
       const isMainReschedule = !rejected && target?.doiTuong === 'day_chinh' && /^\[Đổi lịch\]/.test(String(target?.lyDo || ''));
+      const schedule = row => `${Admin.date(row.ngay)} ${row.gioBatDau.slice(0, 5)}–${row.gioKetThuc.slice(0, 5)}`;
+      if (isMainReschedule && !target.lichDeXuat) {
+        toast('Không đọc được lịch đề xuất. Vui lòng kiểm tra đơn trước khi duyệt.', 'err');
+        return;
+      }
       const summaryText = target
-        ? `Đơn #${target.id} · ${target.nguoiGui}${target.tenHocVien ? ' (HV: ' + target.tenHocVien + ')' : ''} · Lớp ${target.maLop} (${Admin.date(target.ngay)} ${(target.gioBatDau || '').slice(0, 5)}).`
+        ? `Đơn #${target.id} · ${target.nguoiGui}${target.tenHocVien ? ' (HV: ' + target.tenHocVien + ')' : ''} · Lớp ${target.maLop} · Lịch hiện tại ${schedule(target)}.`
         : `Đơn #${button.dataset.id}`;
       if (!rejected) {
         const confirmBody = isMainReschedule
-          ? `${summaryText} Duyệt đơn sẽ tự động cập nhật ngày/giờ ca học theo khung giờ đề xuất, đồng bộ lại mốc tính công và gửi thông báo cho giáo viên, trợ giảng và phụ huynh.`
+          ? `${summaryText} Lịch đề xuất ${schedule(target.lichDeXuat)}. Duyệt đơn sẽ tự động cập nhật ngày/giờ ca học theo khung giờ đề xuất, đồng bộ lại mốc tính công và gửi thông báo cho giáo viên, trợ giảng và phụ huynh.`
           : `Xác nhận duyệt ${summaryText}`;
         Admin.confirmDialog(
           isMainReschedule ? 'Duyệt & áp dụng lịch đổi ca dạy' : 'Duyệt đơn nghỉ cá nhân',

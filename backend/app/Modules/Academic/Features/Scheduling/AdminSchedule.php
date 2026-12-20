@@ -43,7 +43,7 @@ final class AdminSchedule
             if(!$class) throw new ApiException(404,'Không tìm thấy lớp học.');
             if(!$campusProvided && !$data['isOnline']) $data['coSoId']=$class['co_so_id'];
             if(!$data['isOnline'] && $campusProvided && $data['coSoId']===null) {
-                if($id===null && isset($data['phongHoc']) && trim($data['phongHoc'])!=='' && mb_strtolower(trim($data['phongHoc']))!=='tại nhà học viên') {
+                if(isset($data['phongHoc']) && trim($data['phongHoc'])!=='' && mb_strtolower(trim($data['phongHoc']))!=='tại nhà học viên') {
                     throw new ApiException(400,'Buổi học tại nhà học viên không chọn phòng học thuộc cơ sở.');
                 }
                 $data['phongHoc']='Tại nhà học viên';

@@ -14,7 +14,13 @@ final class LeaveRequestsRepository
             JOIN users u ON u.user_id=d.nguoi_gui_id LEFT JOIN hoc_vien hv ON hv.id=d.hoc_vien_id
             WHERE l.deleted_at IS NULL'.$scope;
         if($id!==null) { $sql.=' AND d.id=?';$params[]=$id; }
-        return Store::rows($sql.' ORDER BY d.id DESC',$params);
+        $rows = Store::rows($sql.' ORDER BY d.id DESC',$params);
+        foreach ($rows as $index => $row) {
+            if ($row['doi_tuong'] === 'day_chinh') {
+                $rows[$index]['lich_de_xuat'] = self::parseRescheduleProposal($row['ly_do']);
+            }
+        }
+        return $rows;
     }
 
     private static function parseRescheduleProposal(?string $reason): ?array

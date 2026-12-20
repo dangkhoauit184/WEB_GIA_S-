@@ -827,6 +827,7 @@ window.TeachingPortal = (() => {
         ],
         ["Kỳ công", tag(session.kyCong)],
       ];
+      const schedStart = `${session.ngay} ${(session.gioBatDau || "00:00:00").slice(0, 8)}`;
       const schedEnd = `${session.ngay} ${(session.gioKetThuc || "00:00:00").slice(0, 8)}`;
       const checkinRaw = session.checkinLuc
         ? String(session.checkinLuc).replace("T", " ").slice(0, 19)
@@ -834,7 +835,7 @@ window.TeachingPortal = (() => {
       const outsideScheduleNotice =
         checkinRaw &&
         !session.checkoutLuc &&
-        (checkinRaw >= schedEnd || checkinRaw.slice(0, 10) < session.ngay)
+        (checkinRaw >= schedEnd || checkinRaw < schedStart)
           ? `<p class="tp-muted" style="margin:10px 0 0;padding:8px 10px;border-radius:8px;background:var(--warn-ll);color:var(--warn);border:1px solid var(--warn-l)">Lưu ý: Ca này được Check-in ngoài khung giờ lịch (${time(session.gioBatDau)}–${time(session.gioKetThuc)} · ${date(session.ngay)}). Hệ thống chỉ cộng phút công nằm trong khung giờ lịch; vui lòng bấm <b>Check-out</b> để hoàn tất ca.</p>`
           : "";
       const bannerMeta = `${date(session.ngay)} · ${time(session.gioBatDau)}–${time(session.gioKetThuc)}${cfg.showClassType && session.loaiLop ? " · " + escape(CLASS_TYPE_LABELS[session.loaiLop] || session.loaiLop) : ""}${session.loai === "bu" ? " · Học bù" : ""}`;
@@ -1811,6 +1812,7 @@ window.TeachingPortal = (() => {
     );
 
     document.addEventListener("input", (event) => {
+      const { name } = event.target;
       if (event.target.closest(`#${p}-availability-form`))
         validateAvailability();
       if (
