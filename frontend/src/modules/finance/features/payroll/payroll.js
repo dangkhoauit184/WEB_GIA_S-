@@ -96,21 +96,33 @@
     };
   });
 
-  window.closeOnePayroll = userId => confirmation('Admin chốt công tháng', `Tháng ${Admin.date(Admin.period)}`, async () => {
-    await Admin.api('/api/finance/payroll/close', 'POST', { userId, month: Admin.period });
-    toast('Đã chốt công.', 'ok'); Admin.render();
-  });
-  window.staffClosePayrollMonth = () => confirmation('Admin chốt công tháng', `Tháng ${Admin.date(Admin.period)} · Chốt các bảng đang mở`, async () => {
+  window.closeOnePayroll = userId => {
+    const row = payroll.find(item => item.userId === userId);
+    const mins = Number(row?.tongPhut || 0);
+    const hours = Number((mins / 60).toFixed(2));
+    const code = row?.id ? `BC-${row.id}` : `NS-${userId}`;
+    const summary = row
+      ? `${row.hoTen} (${roleLabel(row.phanLoai)} · ${code}) · Kỳ công tháng ${Admin.date(Admin.period)} · ${row.soBuoi || 0} buổi (${mins} phút / ${hours} giờ) · Thực nhận dự kiến: ${money(row.thucNhan)}.`
+      : `Nhân sự #${userId} · Tháng ${Admin.date(Admin.period)}`;
+    confirmation('Admin chốt công cá nhân', summary, async () => {
+      await Admin.api('/api/finance/payroll/close', 'POST', { userId, month: Admin.period });
+      toast(`Đã chốt công tháng ${Admin.date(Admin.period)} cho ${row?.hoTen || 'nhân sự'}.`, 'ok'); Admin.render();
+    });
+  };
+  window.staffClosePayrollMonth = () => {
     const candidates = payroll.filter(row => row.trangThai === 'mo');
-    const errors = []; let count = 0;
-    for (const row of candidates) {
-      try { await Admin.api('/api/finance/payroll/close', 'POST', { userId: row.userId, month: Admin.period }); count++; }
-      catch (error) { errors.push(row.hoTen + ' · ' + error.message); }
-    }
-    Admin.render();
-    if (errors.length) throw new Error(`Đã chốt ${count}/${candidates.length} bảng.\n` + errors.join('\n'));
-    toast(`Đã chốt ${count} bảng công.`, 'ok');
-  });
+    const totalPay = candidates.reduce((a, r) => a + Number(r.thucNhan || 0), 0);
+    confirmation('Admin chốt toàn bộ bảng công tháng', `Tháng ${Admin.date(Admin.period)} · Chốt đồng loạt ${candidates.length} bảng công đang mở (tổng dự kiến ${money(totalPay)}).`, async () => {
+      const errors = []; let count = 0;
+      for (const row of candidates) {
+        try { await Admin.api('/api/finance/payroll/close', 'POST', { userId: row.userId, month: Admin.period }); count++; }
+        catch (error) { errors.push(row.hoTen + ' · ' + error.message); }
+      }
+      Admin.render();
+      if (errors.length) throw new Error(`Đã chốt ${count}/${candidates.length} bảng.\n` + errors.join('\n'));
+      toast(`Đã chốt ${count} bảng công.`, 'ok');
+    });
+  };
   window.adminMarkPayrollPaid = userId => {
     const row = payroll.find(item => item.userId === userId);
     confirmation('Xác nhận chi trả lương', `${row.hoTen} · Tháng ${Admin.date(Admin.period)} · ${money(row.thucNhan)}`, async body => {

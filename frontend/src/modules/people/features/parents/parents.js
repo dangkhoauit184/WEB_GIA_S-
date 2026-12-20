@@ -39,6 +39,8 @@
       students: [],
       courses: [],
       schedules: {},
+      leaveEligibleSessions: {},
+      scheduleRange: null,
       learningNotes: {},
       invoices: {},
       leaveRequests: [],
@@ -55,6 +57,9 @@
     let calendarDay = dayKey(serverNow);
     let activeScreen = "dash";
     let toastTimer;
+    let loadedRange = null;
+    let rangeVersion = 0;
+    let billingAutoTimer = null;
 
     function dayKey(date) {
       return new Intl.DateTimeFormat("sv-SE", {
@@ -161,12 +166,63 @@
     $("accountMenuName").textContent = account.hoTen || account.username;
     $("parentAvatar").textContent = AccountUI.initial(account.hoTen || account.username);
 
-    async function loadData() {
+    function visibleCalendarRange() {
+      if (calendarView === "month") {
+        const first = `${calendarDay.slice(0, 7)}-01`;
+        const date = new Date(`${first}T12:00:00Z`);
+        const leadingDays = (date.getUTCDay() + 6) % 7;
+        const start = shiftDay(first, -leadingDays);
+        const daysInMonth = new Date(
+          Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0),
+        ).getUTCDate();
+        const cells = Math.ceil((leadingDays + daysInMonth) / 7) * 7;
+        return { from: start, to: shiftDay(start, cells - 1) };
+      }
+      const date = new Date(`${calendarDay}T12:00:00Z`);
+      const monday = shiftDay(calendarDay, -((date.getUTCDay() + 6) % 7));
+      return { from: monday, to: shiftDay(monday, 6) };
+    }
+    async function ensureCalendarRangeLoaded() {
+      if (!loaded || !loadedRange || !loadedRange.tuNgay || !loadedRange.denNgay) return;
+      const visible = visibleCalendarRange();
+      if (visible.from >= loadedRange.tuNgay && visible.to <= loadedRange.denNgay) return;
+      const version = ++rangeVersion;
+      const fetchFrom = shiftDay(visible.from, -30);
+      const fetchTo = shiftDay(visible.to, 90);
+      try {
+        const res = await HttpService.get(
+          `/people/parents/portal?tuNgay=${encodeURIComponent(fetchFrom)}&denNgay=${encodeURIComponent(fetchTo)}`,
+        );
+        if (version !== rangeVersion || !res?.data) return;
+        data.schedules = res.data.schedules || data.schedules;
+        if (res.data.leaveEligibleSessions)
+          data.leaveEligibleSessions = res.data.leaveEligibleSessions;
+        data.scheduleRange = res.data.scheduleRange || {
+          tuNgay: fetchFrom,
+          denNgay: fetchTo,
+        };
+        loadedRange = data.scheduleRange;
+        renderCalendar();
+      } catch (error) {
+        if (version === rangeVersion) {
+          notify(
+            error.message || "Không tải được lịch học trong khoảng thời gian đã chọn.",
+            true,
+          );
+        }
+      }
+    }
+    async function loadData(rangeOverride = null) {
       if (loading) return;
       loading = true;
       $("parent-refresh").disabled = true;
+      const activeRange = rangeOverride || loadedRange;
+      const portalUrl =
+        activeRange?.tuNgay && activeRange?.denNgay
+          ? `/people/parents/portal?tuNgay=${encodeURIComponent(activeRange.tuNgay)}&denNgay=${encodeURIComponent(activeRange.denNgay)}`
+          : "/people/parents/portal";
       const results = await Promise.allSettled([
-        HttpService.get("/people/parents/portal"),
+        HttpService.get(portalUrl),
         HttpService.get("/communication/notifications"),
         HttpService.get("/academic/admissions/proposals"),
       ]);
@@ -174,6 +230,7 @@
       if (results[0].status === "fulfilled") {
         data = results[0].value.data;
         loaded = true;
+        loadedRange = data.scheduleRange || activeRange || null;
         serverNow = data.serverTime ? new Date(data.serverTime) : new Date();
         if (!data.students.some((row) => String(row.id) === childId))
           childId = String(data.students[0]?.id || "");
@@ -207,6 +264,7 @@
       render();
       loading = false;
       $("parent-refresh").disabled = false;
+      scheduleBillingAutoSync();
     }
 
     function renderChildren() {
@@ -338,7 +396,7 @@
       );
       if (calendarView === "list") {
         $("parentCalendar").innerHTML =
-          `<div class="parent-calendar-list"><div class="tw"><table><thead><tr><th>Ngày</th><th>Khung giờ</th><th>Khóa học</th><th>Người dạy · Địa điểm</th><th>Loại buổi</th><th>Thao tác</th></tr></thead><tbody>${rows.map((row) => `<tr><td>${esc(row.date)}</td><td>${esc(row.time)}</td><td><strong>${esc(row.course)}</strong></td><td>${esc(row.teacher)}<span class="parent-cell-sub">${esc(row.room)}</span></td><td>${tag(row.loai === "bu" ? "Học bù" : "Buổi học thường", row.loai === "bu" ? "purple" : "i")}</td><td>${button("Chi tiết", "session", row.buoiHocId)}</td></tr>`).join("") || emptyRow(6, "Không có lịch học trong tuần này.")}</tbody></table></div></div>`;
+          `<div class="parent-calendar-list"><div class="tw"><table><thead><tr><th>Ngày</th><th>Khung giờ</th><th>Khóa học</th><th>Người dạy · Địa điểm</th><th>Loại buổi</th><th class="act-col">Thao tác</th></tr></thead><tbody>${rows.map((row) => `<tr><td>${esc(row.date)}</td><td>${esc(row.time)}</td><td><strong>${esc(row.course)}</strong></td><td>${esc(row.teacher)}<span class="parent-cell-sub">${esc(row.room)}</span></td><td>${tag(row.loai === "bu" ? "Học bù" : "Buổi học thường", row.loai === "bu" ? "purple" : "i")}</td><td class="act-col">${button("Chi tiết", "session", row.buoiHocId)}</td></tr>`).join("") || emptyRow(6, "Không có lịch học trong tuần này.")}</tbody></table></div></div>`;
         return;
       }
       $("parentCalendar").innerHTML = `<div class="cal-week-grid">${Array.from(
@@ -381,6 +439,7 @@
         calendarDay = shiftDay(calendarDay, direction * 7);
       }
       renderCalendar();
+      ensureCalendarRangeLoaded();
     }
     function renderMonth() {
       const first = `${calendarDay.slice(0, 7)}-01`;
@@ -410,9 +469,195 @@
       $("parentCalendar").innerHTML =
         `<div class="parent-month-scroll"><div class="cal-month-head">${headers.map((label) => `<span class="cal-month-head-cell">${label}</span>`).join("")}</div><div class="cal-month-grid">${grid}</div></div>`;
     }
+    function renderProgressChart(list) {
+      const container = $("parentProgressCard");
+      if (!container) return;
+      const currentStudent = student();
+      if (!currentStudent || !list.length) {
+        container.innerHTML = `<div class="pp-head"><div><h2>Biểu đồ tiến trình học tập</h2><p class="pp-sub">Tổng hợp điểm bài tập, mức độ tiếp thu và tỷ lệ chuyên cần theo từng buổi.</p></div></div><div class="parent-empty">Chưa có đủ dữ liệu buổi học để vẽ biểu đồ tiến trình. Khi giáo viên chấm điểm hoặc điểm danh, biểu đồ sẽ tự động hiển thị tại đây.</div>`;
+        return;
+      }
+      let present = 0, late = 0, excused = 0, unexcused = 0;
+      const chronological = [...list].sort((a, b) => {
+        const da = a.ngay || dateKey(a.date) || "";
+        const db = b.ngay || dateKey(b.date) || "";
+        return da.localeCompare(db) || (Number(a.buoiHocId || 0) - Number(b.buoiHocId || 0));
+      });
+      const graded = [];
+      const compValues = [];
+      chronological.forEach((row) => {
+        if (row.attend === "Có mặt") present++;
+        else if (row.attend === "Đi muộn") late++;
+        else if (row.attend === "Vắng có phép") excused++;
+        else if (row.attend === "Vắng không phép") unexcused++;
+        const numericScore =
+          typeof row.diemSo === "number" && Number.isFinite(row.diemSo)
+            ? row.diemSo
+            : row.score && row.score !== "—" && Number.isFinite(Number(row.score))
+              ? Number(row.score)
+              : null;
+        const compNum =
+          typeof row.mucTiepThuSo === "number" && row.mucTiepThuSo >= 1 && row.mucTiepThuSo <= 4
+            ? row.mucTiepThuSo
+            : null;
+        if (compNum !== null) compValues.push(compNum);
+        if (numericScore !== null) {
+          graded.push({
+            date: row.date || displayDate(row.ngay),
+            shortDate: (row.date || displayDate(row.ngay)).slice(0, 5),
+            course: row.course || "Buổi học",
+            score: numericScore,
+            comp: compNum,
+          });
+        }
+      });
+      const total = list.length;
+      const attendedCount = present + late;
+      const attendanceRate = Math.round((attendedCount / total) * 100);
+      const avgScore = graded.length
+        ? graded.reduce((sum, r) => sum + r.score, 0) / graded.length
+        : null;
+      const latest = graded.length ? graded[graded.length - 1] : null;
+      const prev = graded.length >= 2 ? graded[graded.length - 2] : null;
+      const delta = latest && prev ? +(latest.score - prev.score).toFixed(2) : null;
+      const avgComp = compValues.length
+        ? compValues.reduce((sum, v) => sum + v, 0) / compValues.length
+        : null;
+      const compText = (val) =>
+        val == null ? "—" : val >= 3.5 ? "Tốt" : val >= 2.5 ? "Khá" : val >= 1.5 ? "Trung bình" : "Cần kèm thêm";
+      const trendHtml =
+        delta === null
+          ? '<span class="pp-kpi-sub">Cần ≥2 buổi chấm điểm</span>'
+          : delta > 0
+            ? `<span class="pp-trend up">▲ +${delta.toFixed(1)} điểm so với buổi trước</span>`
+            : delta < 0
+              ? `<span class="pp-trend down">▼ ${delta.toFixed(1)} điểm so với buổi trước</span>`
+              : '<span class="pp-trend flat">● Giữ ổn định phong độ</span>';
+
+      const pts = graded.slice(-12);
+      let chartHtml = "";
+      if (pts.length) {
+        const W = 640, H = 216, padL = 38, padR = 20, padT = 22, padB = 38;
+        const plotW = W - padL - padR;
+        const plotH = H - padT - padB;
+        const xFor = (i) => (pts.length === 1 ? padL + plotW / 2 : padL + (i / (pts.length - 1)) * plotW);
+        const yFor = (v) => padT + plotH - (Math.max(0, Math.min(10, v)) / 10) * plotH;
+        const ticks = [0, 2.5, 5, 7.5, 10];
+        const gridLines = ticks
+          .map((t) => {
+            const y = yFor(t).toFixed(1);
+            return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="${t === 0 ? "" : "3 3"}"/><text x="${padL - 8}" y="${Number(y) + 4}" text-anchor="end" class="pp-axis-lbl">${t % 1 === 0 ? t : t.toFixed(1)}</text>`;
+          })
+          .join("");
+        const scoreCoords = pts.map((p, i) => ({ x: xFor(i), y: yFor(p.score), ...p }));
+        const linePath = scoreCoords
+          .map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)},${c.y.toFixed(1)}`)
+          .join(" ");
+        const areaPath =
+          pts.length >= 2
+            ? `${linePath} L${scoreCoords[scoreCoords.length - 1].x.toFixed(1)},${yFor(0).toFixed(1)} L${scoreCoords[0].x.toFixed(1)},${yFor(0).toFixed(1)} Z`
+            : "";
+        const compCoords = scoreCoords.filter((c) => c.comp !== null);
+        const compLine =
+          compCoords.length >= 2
+            ? `<path d="${compCoords.map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)},${yFor(c.comp * 2.5).toFixed(1)}`).join(" ")}" fill="none" stroke="#6366f1" stroke-width="2" stroke-dasharray="5 4" stroke-linecap="round"/>`
+            : "";
+        const compDots = compCoords
+          .map(
+            (c) =>
+              `<circle cx="${c.x.toFixed(1)}" cy="${yFor(c.comp * 2.5).toFixed(1)}" r="3.2" fill="#6366f1"><title>${esc(c.date)} · Mức tiếp thu: ${esc(compText(c.comp))} (${c.comp}/4)</title></circle>`,
+          )
+          .join("");
+        const dots = scoreCoords
+          .map((c) => {
+            const lblY = Math.max(padT + 10, c.y - 10);
+            return `<g>
+              <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="5" fill="#0d9488" stroke="#ffffff" stroke-width="2"><title>${esc(c.date)} · ${esc(c.course)} · Điểm: ${c.score.toFixed(1)}/10${c.comp ? ` · Tiếp thu: ${compText(c.comp)}` : ""}</title></circle>
+              <text x="${c.x.toFixed(1)}" y="${lblY.toFixed(1)}" text-anchor="middle" class="pp-val-lbl">${c.score % 1 === 0 ? c.score.toFixed(0) : c.score.toFixed(1)}</text>
+              <text x="${c.x.toFixed(1)}" y="${H - 12}" text-anchor="middle" class="pp-axis-lbl">${esc(c.shortDate)}</text>
+            </g>`;
+          })
+          .join("");
+        chartHtml = `<div class="pp-chart-wrap">
+          <div class="pp-chart-legend">
+            <span><i class="pp-dot score"></i>Điểm bài tập (thang 10)</span>
+            ${compCoords.length >= 2 ? '<span><i class="pp-dot comp"></i>Mức tiếp thu (quy đổi 1–4)</span>' : ""}
+            <span class="pp-legend-note">${pts.length} buổi chấm điểm gần nhất</span>
+          </div>
+          <svg class="pp-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Biểu đồ tiến trình điểm bài tập của ${esc(currentStudent.hoTen)}">
+            <defs>
+              <linearGradient id="parentScoreGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#0d9488" stop-opacity="0.24"/>
+                <stop offset="100%" stop-color="#0d9488" stop-opacity="0.01"/>
+              </linearGradient>
+            </defs>
+            ${gridLines}
+            ${areaPath ? `<path d="${areaPath}" fill="url(#parentScoreGrad)"/>` : ""}
+            ${compLine}
+            ${pts.length >= 2 ? `<path d="${linePath}" fill="none" stroke="#0d9488" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>` : ""}
+            ${compDots}
+            ${dots}
+          </svg>
+        </div>`;
+      } else {
+        chartHtml = `<div class="pp-chart-empty">Các buổi đã ghi nhận chưa có điểm số bài tập. Biểu đồ điểm sẽ hiển thị ngay khi giáo viên chấm điểm.</div>`;
+      }
+
+      const pct = (n) => (total ? ((n / total) * 100).toFixed(1) : "0");
+      container.innerHTML = `
+        <div class="pp-head">
+          <div>
+            <h2>Biểu đồ tiến trình học tập · ${esc(currentStudent.hoTen)}</h2>
+            <p class="pp-sub">Tổng hợp từ ${total} buổi học đã ghi sổ (${graded.length} buổi có điểm chấm bài).</p>
+          </div>
+        </div>
+        <div class="pp-kpis">
+          <div class="pp-kpi">
+            <span class="pp-kpi-lbl">Điểm trung bình</span>
+            <strong class="pp-kpi-val">${avgScore !== null ? `${avgScore.toFixed(1)}<small>/10</small>` : "—"}</strong>
+            <span class="pp-kpi-sub">${graded.length ? `Trên ${graded.length} buổi chấm điểm` : "Chưa có điểm"}</span>
+          </div>
+          <div class="pp-kpi">
+            <span class="pp-kpi-lbl">Điểm gần nhất</span>
+            <strong class="pp-kpi-val">${latest ? `${latest.score.toFixed(1)}<small>/10</small>` : "—"}</strong>
+            ${trendHtml}
+          </div>
+          <div class="pp-kpi">
+            <span class="pp-kpi-lbl">Tỷ lệ chuyên cần</span>
+            <strong class="pp-kpi-val">${attendanceRate}%</strong>
+            <span class="pp-kpi-sub">${attendedCount}/${total} buổi đi học${late ? ` (${late} đi muộn)` : ""}</span>
+          </div>
+          <div class="pp-kpi">
+            <span class="pp-kpi-lbl">Mức tiếp thu TB</span>
+            <strong class="pp-kpi-val">${esc(compText(avgComp))}</strong>
+            <span class="pp-kpi-sub">${avgComp !== null ? `${avgComp.toFixed(1)}/4.0 · ${compValues.length} buổi đánh giá` : "Chưa đánh giá"}</span>
+          </div>
+        </div>
+        ${chartHtml}
+        <div class="pp-attend-box">
+          <div class="pp-attend-head">
+            <strong>Phân bố chuyên cần (${total} buổi)</strong>
+            <div class="pp-attend-legend">
+              <span><i class="ok"></i>Có mặt (${present})</span>
+              <span><i class="late"></i>Đi muộn (${late})</span>
+              <span><i class="exc"></i>Vắng có phép (${excused})</span>
+              <span><i class="unexc"></i>Vắng không phép (${unexcused})</span>
+            </div>
+          </div>
+          <div class="pp-attend-bar" role="img" aria-label="Có mặt ${present}, đi muộn ${late}, vắng có phép ${excused}, vắng không phép ${unexcused}">
+            ${present ? `<span class="ok" style="width:${pct(present)}%" title="Có mặt: ${present} buổi"></span>` : ""}
+            ${late ? `<span class="late" style="width:${pct(late)}%" title="Đi muộn: ${late} buổi"></span>` : ""}
+            ${excused ? `<span class="exc" style="width:${pct(excused)}%" title="Vắng có phép: ${excused} buổi"></span>` : ""}
+            ${unexcused ? `<span class="unexc" style="width:${pct(unexcused)}%" title="Vắng không phép: ${unexcused} buổi"></span>` : ""}
+          </div>
+        </div>
+      `;
+    }
     function renderLearning() {
+      const list = notes();
+      renderProgressChart(list);
       $("learningTableBody").innerHTML =
-        notes()
+        list
           .map(
             (row) =>
               `<tr><td><strong>${esc(row.course)}</strong><span class="parent-cell-sub">${esc(row.date)}</span></td><td>${tag(row.attend, row.attend?.startsWith("Vắng") ? "w" : "ok")}</td><td>${esc(row.baiTap || "Chưa giao bài")}${row.hanNop ? `<span class="parent-cell-sub">${esc(row.hanNop)}</span>` : ""}</td><td class="parent-money">${esc(row.score)}</td><td><span class="clamp-2" title="${esc(row.comment || "")}">${esc(row.comment)}</span></td><td class="act-col">${documentLink(row.fileUrl)}</td></tr>`,
@@ -576,6 +821,39 @@
       $("parentAccountMenu").open = false;
       const title = screen.querySelector("h1").textContent;
       document.title = `${title} · EduCenter`;
+      if (activeScreen === "schedule") ensureCalendarRangeLoaded();
+      scheduleBillingAutoSync();
+    }
+    function scheduleBillingAutoSync() {
+      clearTimeout(billingAutoTimer);
+      billingAutoTimer = null;
+      if (!loaded || activeScreen !== "billing" || dialog.open || document.hidden)
+        return;
+      const hasPending = invoices().some((inv) => {
+        const remaining = Math.max(0, Number(inv.must) - Number(inv.paid));
+        return remaining > 0 && pendingPayment(inv);
+      });
+      if (!hasPending) return;
+      billingAutoTimer = setTimeout(async () => {
+        if (activeScreen !== "billing" || dialog.open || document.hidden || loading) {
+          scheduleBillingAutoSync();
+          return;
+        }
+        const beforePaid = new Set(
+          invoices()
+            .filter((inv) => Math.max(0, Number(inv.must) - Number(inv.paid)) === 0)
+            .map((inv) => inv.id),
+        );
+        await loadData();
+        const newlyPaid = invoices().find(
+          (inv) =>
+            !beforePaid.has(inv.id) &&
+            Math.max(0, Number(inv.must) - Number(inv.paid)) === 0,
+        );
+        if (newlyPaid) {
+          notify(`Hóa đơn ${newlyPaid.code} đã được xác nhận thanh toán!`);
+        }
+      }, 8000);
     }
     function closeDialog() {
       if (dialog.dataset.busy !== "true") dialog.close();
@@ -662,7 +940,14 @@
           )
           .map((row) => row.buoiHocId),
       );
-      return (data.schedules[id] || [])
+      const merged = new Map();
+      const source = Array.isArray(data.leaveEligibleSessions?.[id])
+        ? [...data.leaveEligibleSessions[id], ...(data.schedules[id] || [])]
+        : data.schedules[id] || [];
+      for (const row of source) {
+        if (!merged.has(row.buoiHocId)) merged.set(row.buoiHocId, row);
+      }
+      return [...merged.values()]
         .filter(
           (row) =>
             row.canLeave === true &&
@@ -683,6 +968,9 @@
         "Gửi đơn xin nghỉ học",
         `<label>Học viên<select name="hocVienId" id="leaveKid" required>${studentOptions}</select></label><label>Buổi học cần xin nghỉ<select name="buoiHocId" id="leaveSession" required></select></label><label>Lý do xin nghỉ<textarea name="lyDo" rows="4" maxlength="500" required placeholder="Nhập lý do nghỉ học"></textarea></label>`,
         async (values) => {
+          if (!values.buoiHocId) {
+            throw new Error("Vui lòng chọn buổi học cần xin nghỉ.");
+          }
           await HttpService.post("/people/parents/leave-requests", {
             hocVienId: Number(values.hocVienId),
             buoiHocId: Number(values.buoiHocId),
@@ -697,7 +985,22 @@
       );
       const fillSessions = () => {
         const rows = availableSessions($("leaveKid").value);
-        $("leaveSession").innerHTML =
+        const sessionSelect = $("leaveSession");
+        const submitBtn = $("parentDialogForm")?.querySelector(
+          'button[type="submit"]',
+        );
+        if (!rows.length) {
+          sessionSelect.innerHTML =
+            '<option value="">Không có buổi học phù hợp</option>';
+          sessionSelect.disabled = true;
+          if (submitBtn) submitBtn.disabled = true;
+          $("parentDialogError").textContent =
+            "Chưa có buổi học sắp tới có thể gửi đơn xin nghỉ.";
+          return;
+        }
+        sessionSelect.disabled = false;
+        if (submitBtn) submitBtn.disabled = false;
+        sessionSelect.innerHTML =
           '<option value="">Chọn buổi học</option>' +
           rows
             .map(
@@ -705,9 +1008,7 @@
                 `<option value="${esc(row.buoiHocId)}">${esc(row.date)} · ${esc(row.time)} · ${esc(row.course)}</option>`,
             )
             .join("");
-        $("parentDialogError").textContent = rows.length
-          ? ""
-          : "Chưa có buổi học sắp tới có thể gửi đơn xin nghỉ.";
+        $("parentDialogError").textContent = "";
       };
       $("leaveKid").addEventListener("change", fillSessions);
       fillSessions();
@@ -734,9 +1035,26 @@
         </div>
       </div>`;
     }
-    let paymentPoll;
+    let paymentPoll = null;
+    let paymentVisHandler = null;
+    function stopPaymentPolling() {
+      clearTimeout(paymentPoll);
+      paymentPoll = null;
+      if (paymentVisHandler) {
+        document.removeEventListener("visibilitychange", paymentVisHandler);
+        paymentVisHandler = null;
+      }
+    }
+    function clockNow() {
+      return new Intl.DateTimeFormat("vi-VN", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        timeZone: "Asia/Ho_Chi_Minh",
+      }).format(new Date());
+    }
     async function showPayos(invoiceId, summary, invoiceObj = null) {
-      clearInterval(paymentPoll);
+      stopPaymentPolling();
       const quote=(await HttpService.post(`/people/parents/invoices/${invoiceId}/checkout`,{})).data;
       const isSepay = quote.mode === 'sepay';
       const title = isSepay ? 'Thanh toán học phí tự động (SePay)' : 'Thanh toán học phí qua payOS';
@@ -802,11 +1120,22 @@
         null,
       );
       let checking=false;
+      let stopped=false;
+      let startedAt=Date.now();
+      const scheduleNext=()=>{
+        clearTimeout(paymentPoll);
+        if(stopped||!dialog.open||!$('payosStateBox')||document.hidden)return;
+        const elapsed=Date.now()-startedAt;
+        const delay=elapsed>120000?6000:3000;
+        paymentPoll=setTimeout(()=>update(false),delay);
+      };
       const update=async(actual=false)=>{
-        if(checking||!dialog.open||!$('payosStateBox'))return;
+        if(stopped||checking||!dialog.open||!$('payosStateBox'))return;
         checking=true;
+        clearTimeout(paymentPoll);
         const control=$('payosCheck');
         if(actual && control) {
+          startedAt=Date.now();
           control.disabled=true;
           control.textContent='Đang kiểm tra…';
         }
@@ -814,13 +1143,15 @@
           const state=(await (actual?HttpService.post(`/people/parents/invoices/${invoiceId}/check-payment`,{}):HttpService.get(`/people/parents/invoices/${invoiceId}/payment-status`))).data;
           if(!$('payosStateBox')?.isConnected)return;
           if(state.paid){
-            clearInterval(paymentPoll);
+            stopped=true;
+            stopPaymentPolling();
             renderSuccessView(state.remaining);
             await loadData();
             return;
           }
           if(['huy','het_han','that_bai'].includes(state.status)) {
-            clearInterval(paymentPoll);
+            stopped=true;
+            stopPaymentPolling();
             if($('payosQr')) $('payosQr').hidden=true;
             if(control) control.hidden=true;
             renderWaitingStatus('error', 'Yêu cầu thanh toán đã hủy hoặc hết hiệu lực', 'Không dùng mã QR cũ; hãy đóng và mở lại hóa đơn để lấy mã QR mới.');
@@ -828,9 +1159,9 @@
             return;
           }
           if(state.review) {
-            renderWaitingStatus('warn', 'Giao dịch cần Admin đối soát', state.review);
+            renderWaitingStatus('warn', 'Giao dịch cần Admin đối soát', `${state.review} · Đã kiểm tra lúc ${clockNow()}`);
           } else {
-            renderWaitingStatus('waiting', 'Đang chờ ngân hàng xác nhận thanh toán…', 'Tự động cập nhật sau 2–5 giây khi chuyển khoản thành công · Không chuyển thêm nếu bạn đã chuyển.');
+            renderWaitingStatus('waiting', 'Đang chờ ngân hàng xác nhận thanh toán…', `Tự động cập nhật khi ngân hàng báo có · Đã kiểm tra lúc ${clockNow()}.`);
           }
         }catch(error){
           if($('payosStateBox')?.isConnected) {
@@ -843,12 +1174,21 @@
             control.disabled=false;
             control.textContent='Kiểm tra ngay';
           }
+          if(!stopped) scheduleNext();
         }
       };
       $('payosCheck').addEventListener('click',()=>update(true));
-      dialog.addEventListener('close',()=>clearInterval(paymentPoll),{once:true});
-      paymentPoll=setInterval(()=>{if(!dialog.open||!$('payosStateBox'))clearInterval(paymentPoll);else update();},3000);
-      await update();
+      paymentVisHandler=()=>{
+        if(!document.hidden && !stopped && dialog.open && $('payosStateBox')) {
+          startedAt=Date.now();
+          update(false);
+        } else if(document.hidden) {
+          clearTimeout(paymentPoll);
+        }
+      };
+      document.addEventListener('visibilitychange', paymentVisHandler);
+      dialog.addEventListener('close',()=>{ stopped=true; stopPaymentPolling(); scheduleBillingAutoSync(); },{once:true});
+      await update(false);
     }
 
     function openEnrollCourse() {
@@ -912,13 +1252,72 @@
         );
       const pending=pendingPayment(invoice);
       if (!payment || !remaining || (pending && !['PAYOS', 'SEPAY'].includes(pending.channel))) {
+        stopPaymentPolling();
+        const waitingBox = pending && remaining > 0
+          ? `<div id="manualPayStateBox" class="pay-status-box is-waiting" role="status" aria-live="polite"><div class="pay-status-left"><span class="pay-spinner" aria-hidden="true"></span><div class="pay-status-copy"><strong id="manualPayTitle">Đang chờ Admin đối soát chuyển khoản…</strong><small id="manualPaySub">Đã gửi thông báo chuyển khoản. Trạng thái sẽ tự động cập nhật ngay khi trung tâm xác nhận.</small></div></div><button class="btn sm" type="button" id="manualPayCheck">Kiểm tra ngay</button></div>`
+          : "";
         openDialog(
           "Chi tiết hóa đơn",
-          `<div class="parent-summary">${summary}</div>${pendingPayment(invoice) ? '<p class="parent-payment-note">Đã gửi thông báo chuyển khoản. Trung tâm đang đối soát, bạn không cần chuyển thêm tiền.</p>' : ""}`,
+          `<div id="manualPayStage"><div class="parent-summary">${summary}</div>${waitingBox}</div>`,
           null,
           "",
           button("In hóa đơn", "print"),
         );
+        if (pending && remaining > 0) {
+          let manualStopped = false;
+          let manualChecking = false;
+          const scheduleManual = () => {
+            clearTimeout(paymentPoll);
+            if (manualStopped || !dialog.open || !$("manualPayStateBox") || document.hidden) return;
+            paymentPoll = setTimeout(() => pollManual(false), 5000);
+          };
+          const pollManual = async (manualClick = false) => {
+            if (manualStopped || manualChecking || !dialog.open || !$("manualPayStateBox")) return;
+            manualChecking = true;
+            clearTimeout(paymentPoll);
+            const btn = $("manualPayCheck");
+            if (manualClick && btn) {
+              btn.disabled = true;
+              btn.textContent = "Đang kiểm tra…";
+            }
+            try {
+              const state = (await HttpService.get(`/people/parents/invoices/${Number(invoice.id)}/payment-status`)).data;
+              if (!$("manualPayStateBox")?.isConnected) return;
+              if (state.paid) {
+                manualStopped = true;
+                stopPaymentPolling();
+                $("manualPayStage").innerHTML = `<div class="pay-success-view" role="status" aria-live="polite">
+                  <div class="pay-success-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>
+                  <h3 class="pay-success-title">Đã xác nhận thanh toán!</h3>
+                  <p class="pay-success-sub">Trung tâm đã đối soát khoản thu và cập nhật hoàn tất cho hóa đơn <strong>${esc(invoice.code)}</strong>.</p>
+                </div>`;
+                await loadData();
+                notify(`Hóa đơn ${invoice.code} đã được xác nhận thanh toán!`);
+                return;
+              }
+              if ($("manualPaySub")) {
+                $("manualPaySub").textContent = `Trung tâm đang đối soát khoản thu · Tự động cập nhật (kiểm tra lúc ${clockNow()}).`;
+              }
+            } catch {
+              // Keep waiting quietly until next check
+            } finally {
+              manualChecking = false;
+              if (btn && btn.isConnected) {
+                btn.disabled = false;
+                btn.textContent = "Kiểm tra ngay";
+              }
+              if (!manualStopped) scheduleManual();
+            }
+          };
+          $("manualPayCheck")?.addEventListener("click", () => pollManual(true));
+          paymentVisHandler = () => {
+            if (!document.hidden && !manualStopped && dialog.open && $("manualPayStateBox")) pollManual(false);
+            else if (document.hidden) clearTimeout(paymentPoll);
+          };
+          document.addEventListener("visibilitychange", paymentVisHandler);
+          dialog.addEventListener("close", () => { manualStopped = true; stopPaymentPolling(); scheduleBillingAutoSync(); }, { once: true });
+          scheduleManual();
+        }
         return;
       }
       openDialog("Chuyển khoản học phí", '<p role="status">Đang tải thông tin ngân hàng…</p>', null);
@@ -1014,6 +1413,7 @@
         case "today":
           calendarDay = dayKey(serverNow);
           renderCalendar();
+          ensureCalendarRangeLoaded();
           break;
         case "pick-month":
           event.stopPropagation();
@@ -1021,6 +1421,7 @@
             if (!ym) return;
             calendarDay = `${ym}-01`;
             renderCalendar();
+            ensureCalendarRangeLoaded();
           });
           break;
         case "session":
@@ -1129,6 +1530,10 @@
     });
     window.addEventListener("account-profile-updated", () => loadData());
     window.addEventListener("hashchange", showScreen);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) scheduleBillingAutoSync();
+      else { clearTimeout(billingAutoTimer); billingAutoTimer = null; }
+    });
     showScreen();
     render();
     loadData();
@@ -1148,9 +1553,14 @@
     </tr>`));
     Admin.$('parentsTableBody').querySelectorAll('[data-action]').forEach(button=>button.addEventListener('click',()=>parentDetail(Number(button.dataset.id))));
   }
-  StaffUI.register('staff-parents','Hồ sơ Phụ huynh',()=>Admin.api('/api/people/parents'),rows=>{
+  StaffUI.register('staff-parents','Hồ sơ Phụ huynh',()=>{
+    const q = StaffUI.getSearch('parentsTableBody');
+    return Admin.api('/api/people/parents'+(q?'?'+Admin.query({q}):''));
+  },rows=>{
     render(rows);
-    StaffUI.search('parentsTableBody',async q=>render(await Admin.api('/api/people/parents?'+Admin.query({q}))));
+    StaffUI.search('parentsTableBody',async q=>render(await Admin.api('/api/people/parents?'+Admin.query({q}))),{
+      placeholder:'Tìm theo mã PH-..., họ tên, SĐT hoặc email…'
+    });
     document.querySelector('#staff-parents [data-act="open-parent-form"]').hidden=!StaffUI.can('TiepNhanYeuCau','add');
   });
   Admin.actions({ 'open-parent-form': () => window.openParentFormModal() });

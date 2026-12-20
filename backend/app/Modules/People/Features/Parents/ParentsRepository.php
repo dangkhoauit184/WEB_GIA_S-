@@ -1,7 +1,7 @@
 <?php
 namespace App\Modules\People\Features\Parents;
 
-use App\Shared\{Access, Store};
+use App\Shared\{Access, ApiException, Store};
 
 final class ParentsRepository
 {
@@ -25,8 +25,17 @@ final class ParentsRepository
         }
         if (!Access::staff($user)) { $sql.=' AND u.user_id=?'; $params[]=$user['userId']; }
         if (!empty($filters['q'])) {
-            $sql.=' AND (u.hoten LIKE ? OR u.sdt LIKE ? OR u.email LIKE ?)';
-            array_push($params,...array_fill(0,3,'%'.$filters['q'].'%'));
+            $q = trim((string)$filters['q']);
+            if ($q !== '') {
+                $like = '%' . $q . '%';
+                if (preg_match('/^PH-(\d+)$/i', $q, $m)) {
+                    $sql .= " AND (u.user_id=? OR CONCAT('PH-', u.user_id) LIKE ? OR u.hoten LIKE ? OR u.sdt LIKE ? OR u.email LIKE ?)";
+                    array_push($params, (int)$m[1], $like, $like, $like, $like);
+                } else {
+                    $sql .= " AND (CONCAT('PH-', u.user_id) LIKE ? OR u.hoten LIKE ? OR u.sdt LIKE ? OR u.email LIKE ?)";
+                    array_push($params, $like, $like, $like, $like);
+                }
+            }
         }
         if (!empty($filters['khuVucId'])) { $sql.=' AND u.khu_vuc_id=?'; $params[]=$filters['khuVucId']; }
         return Store::rows($sql.' ORDER BY u.user_id DESC',$params);
@@ -41,9 +50,23 @@ final class ParentsRepository
             WHERE hv.phu_huynh_user_id=? AND hv.deleted_at IS NULL'.$scope.' ORDER BY hv.id',[$id]);
     }
 
+    private static function assertUniqueFields(array $data, int $excludeUserId=0): void
+    {
+        if (!empty($data['username']) && Store::one('SELECT account_id FROM account WHERE username=? FOR UPDATE',[$data['username']])) {
+            throw new ApiException(409,'Tên đăng nhập này đã được sử dụng. Vui lòng chọn tên khác.','USERNAME_EXISTS');
+        }
+        if (!empty($data['email']) && Store::one('SELECT user_id FROM users WHERE email=? AND user_id<>? FOR UPDATE',[$data['email'],$excludeUserId])) {
+            throw new ApiException(409,'Địa chỉ Email này đã được sử dụng bởi hồ sơ khác.','EMAIL_EXISTS');
+        }
+        if (!empty($data['sdt']) && Store::one('SELECT user_id FROM users WHERE sdt=? AND user_id<>? FOR UPDATE',[$data['sdt'],$excludeUserId])) {
+            throw new ApiException(409,'Số điện thoại này đã được sử dụng bởi hồ sơ khác.','PHONE_EXISTS');
+        }
+    }
+
     public static function create(array $data, int $actor): int
     {
         return Store::transaction(function() use($data,$actor) {
+            self::assertUniqueFields($data);
             $values=[];
             foreach(self::FIELDS as $key=>$column) $values[$column]=$data[$key];
             $id=Store::insert('users',$values);
@@ -59,7 +82,35 @@ final class ParentsRepository
 
     public static function update(int $id,array $data): void
     {
-        Store::update('users','user_id',$id,$data,self::FIELDS,'AND is_deleted=0');
+        Store::transaction(function() use($id,$data) {
+            Store::one('SELECT user_id FROM users WHERE user_id=? AND is_deleted=0 FOR UPDATE',[$id]);
+            self::assertUniqueFields($data,$id);
+            Store::update('users','user_id',$id,$data,self::FIELDS,'AND is_deleted=0');
+        });
+    }
+
+    private static function normalizeSearchText(string $text): string
+    {
+        $s = mb_strtolower(trim($text), 'UTF-8');
+        $map = [
+            'à'=>'a','á'=>'a','ạ'=>'a','ả'=>'a','ã'=>'a','â'=>'a','ầ'=>'a','ấ'=>'a','ậ'=>'a','ẩ'=>'a','ẫ'=>'a','ă'=>'a','ằ'=>'a','ắ'=>'a','ặ'=>'a','ẳ'=>'a','ẵ'=>'a',
+            'è'=>'e','é'=>'e','ẹ'=>'e','ẻ'=>'e','ẽ'=>'e','ê'=>'e','ề'=>'e','ế'=>'e','ệ'=>'e','ể'=>'e','ễ'=>'e',
+            'ì'=>'i','í'=>'i','ị'=>'i','ỉ'=>'i','ĩ'=>'i',
+            'ò'=>'o','ó'=>'o','ọ'=>'o','ỏ'=>'o','õ'=>'o','ô'=>'o','ồ'=>'o','ố'=>'o','ộ'=>'o','ổ'=>'o','ỗ'=>'o','ơ'=>'o','ờ'=>'o','ớ'=>'o','ợ'=>'o','ở'=>'o','ỡ'=>'o',
+            'ù'=>'u','ú'=>'u','ụ'=>'u','ủ'=>'u','ũ'=>'u','ư'=>'u','ừ'=>'u','ứ'=>'u','ự'=>'u','ử'=>'u','ữ'=>'u',
+            'ỳ'=>'y','ý'=>'y','ỵ'=>'y','ỷ'=>'y','ỹ'=>'y','đ'=>'d',
+        ];
+        return strtr($s, $map);
+    }
+
+    public static function hiddenPublicTeacherIds(): array
+    {
+        $row = Store::one("SELECT gia_tri FROM cau_hinh WHERE khoa='public_hidden_teacher_ids'");
+        if (!$row || trim((string)$row['gia_tri']) === '') {
+            return [];
+        }
+        $ids = array_map('intval', array_filter(explode(',', (string)$row['gia_tri']), static fn($v) => trim($v) !== ''));
+        return array_values(array_unique(array_filter($ids, static fn($id) => $id > 0)));
     }
 
     public static function publicLanding(): array
@@ -74,6 +125,41 @@ final class ParentsRepository
             WHERE m.is_active=1
             ORDER BY m.id ASC");
 
+        $subjectMap = [];
+        foreach ($subjects as $s) {
+            $subjectMap[(int)$s['id']] = $s;
+        }
+        $classSubjectRows = Store::rows("SELECT DISTINCT l.khoa_hoc_id AS khoaHocId, l.mon_hoc_id AS monHocId
+            FROM lop_hoc l
+            JOIN mon_hoc m ON m.id=l.mon_hoc_id AND m.is_active=1
+            WHERE l.deleted_at IS NULL AND l.khoa_hoc_id IS NOT NULL");
+        $courseSubjects = [];
+        foreach ($classSubjectRows as $r) {
+            $cid = (int)$r['khoaHocId'];
+            $sid = (int)$r['monHocId'];
+            $courseSubjects[$cid][$sid] = true;
+        }
+        foreach ($courses as &$course) {
+            $cid = (int)$course['id'];
+            $ids = array_keys($courseSubjects[$cid] ?? []);
+            if (!$ids) {
+                $haystack = self::normalizeSearchText(($course['ma'] ?? '') . ' ' . ($course['ten'] ?? '') . ' ' . ($course['moTa'] ?? ''));
+                foreach ($subjects as $s) {
+                    $sName = self::normalizeSearchText((string)$s['ten']);
+                    $sCode = self::normalizeSearchText((string)$s['ma']);
+                    if (($sName !== '' && str_contains($haystack, $sName))
+                        || ($sCode !== '' && strlen($sCode) >= 3 && preg_match('/(^|[^a-z0-9])' . preg_quote($sCode, '/') . '([^a-z0-9]|$)/', $haystack))) {
+                        $ids[] = (int)$s['id'];
+                    }
+                }
+            }
+            $ids = array_values(array_unique(array_map('intval', $ids)));
+            sort($ids);
+            $course['monHocIds'] = $ids;
+            $course['monHocTens'] = array_values(array_map(static fn($id) => $subjectMap[$id]['ten'] ?? '', array_filter($ids, static fn($id) => isset($subjectMap[$id]))));
+        }
+        unset($course);
+
         $gradeLevels = Store::rows("SELECT cl.id, cl.ten, cl.cap_hoc AS capHoc
             FROM cap_lop cl
             ORDER BY cl.id ASC");
@@ -85,6 +171,9 @@ final class ParentsRepository
             WHERE cs.is_active=1
             ORDER BY cs.id ASC");
 
+        $hiddenIds = self::hiddenPublicTeacherIds();
+        $hiddenSql = $hiddenIds ? ' AND ns.id NOT IN (' . implode(',', $hiddenIds) . ')' : '';
+
         // Strictly public teaching profile fields only (never email, phone, CCCD, bank, or pay rates).
         $teachers = Store::rows("SELECT ns.id, ns.phan_loai AS phanLoai,
                 ns.don_vi_cong_tac AS donViCongTac,
@@ -95,8 +184,19 @@ final class ParentsRepository
                  WHERE nsm.nhan_su_id=ns.id) AS chuyenMon
             FROM nhan_su_chuyen_mon ns
             JOIN users u ON u.user_id=ns.user_id AND u.is_deleted=0
-            WHERE ns.deleted_at IS NULL AND ns.trang_thai='hoat_dong'
+            WHERE ns.deleted_at IS NULL AND ns.trang_thai='hoat_dong'$hiddenSql
             ORDER BY ns.kinh_nghiem_nam DESC, ns.id ASC");
+
+        $contactRows = Store::rows("SELECT khoa, gia_tri FROM cau_hinh WHERE khoa IN ('hotline_trung_tam','email_trung_tam')");
+        $contactMap = array_column($contactRows, 'gia_tri', 'khoa');
+        $hotline = trim((string)($contactMap['hotline_trung_tam'] ?? ''));
+        $email = trim((string)($contactMap['email_trung_tam'] ?? ''));
+        $firstCampus = $campuses[0] ?? null;
+        $centerContact = [
+            'hotline' => $hotline !== '' ? $hotline : ($firstCampus['soDienThoai'] ?? null),
+            'email' => $email !== '' ? $email : ($firstCampus['email'] ?? null),
+            'isConfigured' => ($hotline !== '' || $email !== ''),
+        ];
 
         $stats = [
             'courses' => count($courses),
@@ -111,6 +211,7 @@ final class ParentsRepository
             'gradeLevels' => $gradeLevels,
             'campuses' => $campuses,
             'teachers' => $teachers,
+            'centerContact' => $centerContact,
             'stats' => $stats,
         ];
     }
@@ -162,28 +263,9 @@ final class ParentsRepository
         });
     }
 
-    public static function portalData(int $parentUserId): array
+    private static function scheduleSelectSql(): string
     {
-        $parent = Store::one("SELECT u.user_id AS userId, u.hoten AS hoTen, u.sdt, u.email, u.diachi AS diaChi
-            FROM users u WHERE u.user_id=? AND u.is_deleted=0", [$parentUserId]);
-
-        $students = Store::rows("SELECT hv.id, hv.ma_hv AS maHv, hv.ho_ten AS hoTen,
-                hv.ngay_sinh AS ngaySinh, hv.gioi_tinh AS gioiTinh, hv.truong,
-                hv.cap_lop_id AS capLopId, cl.ten AS tenCapLop, hv.trang_thai AS trangThai
-            FROM hoc_vien hv
-            LEFT JOIN cap_lop cl ON cl.id=hv.cap_lop_id
-            WHERE hv.phu_huynh_user_id=? AND hv.deleted_at IS NULL
-            ORDER BY hv.id ASC", [$parentUserId]);
-
-        $schedules = [];
-        $learningNotes = [];
-        $invoices = [];
-
-        foreach ($students as $student) {
-            $sid = (string)$student['id'];
-
-            // 1. Thời khóa biểu của học viên (không trả về bất kỳ trường đơn giá/lương nào)
-            $schedRows = Store::rows("SELECT b.id AS buoiHocId, b.ngay, b.gio_bat_dau AS gioBatDau,
+        return "SELECT b.id AS buoiHocId, b.ngay, b.gio_bat_dau AS gioBatDau,
                     b.gio_ket_thuc AS gioKetThuc, b.phong_hoc AS phongHoc, b.trang_thai AS trangThai,
                     b.loai, b.chu_de_bai_hoc AS chuDe, b.noi_dung_bai_hoc AS noiDung,
                     b.file_bai_giang_url AS fileBaiGiangUrl,
@@ -198,60 +280,145 @@ final class ParentsRepository
                 LEFT JOIN khoa_hoc k ON k.id=l.khoa_hoc_id
                 LEFT JOIN mon_hoc m ON m.id=l.mon_hoc_id
                 JOIN buoi_hoc b ON b.lop_id=l.id
-                LEFT JOIN co_so cs ON cs.id=b.co_so_id
+                LEFT JOIN co_so cs ON cs.id = CASE WHEN LOWER(TRIM(COALESCE(b.phong_hoc, ''))) IN ('online', 'google meet', 'tại nhà học viên') THEN NULL ELSE COALESCE(b.co_so_id, l.co_so_id) END
                 LEFT JOIN bai_tap bt ON bt.id=(SELECT MAX(hw.id) FROM bai_tap hw WHERE hw.buoi_hoc_id=b.id)
                 LEFT JOIN nhan_su_chuyen_mon ns ON ns.id=l.nguoi_day_chinh_id
                 LEFT JOIN users u_gv ON u_gv.user_id=COALESCE((SELECT pc.user_id FROM phan_cong_buoi_hoc pc
                     WHERE pc.buoi_hoc_id=b.id AND pc.vai_tro='day_chinh' AND pc.trang_thai<>'da_go' LIMIT 1),ns.user_id)
                 WHERE lhv.hoc_vien_id=? AND lhv.trang_thai IN ('dang_hoc','hoc_thu','cho_xep_lop')
                   AND (b.loai='thuong' OR b.pham_vi_bu='ca_lop'
-                       OR EXISTS (SELECT 1 FROM hoc_bu_hoc_vien hb WHERE hb.buoi_bu_id=b.id AND hb.hoc_vien_id=lhv.hoc_vien_id))
-                ORDER BY b.ngay DESC, b.gio_bat_dau ASC LIMIT 50", [(int)$student['id']]);
+                       OR EXISTS (SELECT 1 FROM hoc_bu_hoc_vien hb WHERE hb.buoi_bu_id=b.id AND hb.hoc_vien_id=lhv.hoc_vien_id))";
+    }
 
-            $statusMap = [
-                'du_kien' => 'Sắp diễn ra',
-                'dang_day' => 'Đang học',
-                'da_day' => 'Đã hoàn thành',
-                'huy' => 'Đã hủy',
-                'doi' => 'Đã dời lịch',
-            ];
-            $schedules[$sid] = array_map(static function (array $r) use ($statusMap): array {
-                $room = $r['hinhThuc'] === 'online'
-                    ? 'Online' . ($r['phongHoc'] ? ' (' . $r['phongHoc'] . ')' : '')
-                    : 'Offline' . ($r['phongHoc'] ? ' - ' . $r['phongHoc'] : '');
-                $material = \App\Modules\Academic\Features\Attendance\SessionMaterialService::describe(
-                    ['id' => (int)$r['buoiHocId'], 'file_bai_giang_url' => $r['fileBaiGiangUrl']],
-                    $r['baiTapId'] ? ['id' => (int)$r['baiTapId'], 'tieu_de' => $r['baiTap'], 'noi_dung' => $r['ghiChuTaiLieu'], 'file_de_bai_url' => $r['fileUrl']] : null
+    private static function mapScheduleRow(array $r, array $statusMap): array
+    {
+        $rawRoom = trim((string)($r['phongHoc'] ?? ''));
+        $lowerRoom = mb_strtolower($rawRoom);
+        $isVirtual = in_array($lowerRoom, ['online', 'google meet'], true);
+        $isHome = $lowerRoom === 'tại nhà học viên';
+        $isOnline = $isVirtual || ($r['hinhThuc'] === 'online' && empty($r['tenCoSo']) && $rawRoom === '');
+        if ($isOnline) {
+            $place = 'Online' . ($rawRoom !== '' && !$isVirtual ? ' (' . $rawRoom . ')' : '');
+        } elseif ($isHome) {
+            $place = 'Offline · Tại nhà học viên';
+        } elseif (!empty($r['tenCoSo'])) {
+            $place = $r['tenCoSo'] . ($rawRoom !== '' ? ' · ' . $rawRoom : '');
+        } else {
+            $place = 'Offline' . ($rawRoom !== '' ? ' - ' . $rawRoom : ' · Tại nhà học viên');
+        }
+        $material = \App\Modules\Academic\Features\Attendance\SessionMaterialService::describe(
+            ['id' => (int)$r['buoiHocId'], 'file_bai_giang_url' => $r['fileBaiGiangUrl']],
+            $r['baiTapId'] ? ['id' => (int)$r['baiTapId'], 'tieu_de' => $r['baiTap'], 'noi_dung' => $r['ghiChuTaiLieu'], 'file_de_bai_url' => $r['fileUrl']] : null
+        );
+        return [
+            'buoiHocId' => (int)$r['buoiHocId'],
+            'ngay' => $r['ngay'],
+            'gioBatDau' => $r['gioBatDau'],
+            'maLop' => $r['maLop'],
+            'loai' => $r['loai'],
+            'trangThai' => $r['trangThai'],
+            'chuDe' => $r['chuDe'],
+            'noiDung' => $r['noiDung'],
+            'baiTap' => $r['baiTap'],
+            'fileUrl' => $material['url'] ?: $r['fileUrl'],
+            'fileName' => $material['ten_tep'],
+            'ghiChuTaiLieu' => $r['ghiChuTaiLieu'],
+            'hanNop' => $r['hanNop'] ? date('d/m/Y H:i', strtotime($r['hanNop'])) : null,
+            'date' => date('d/m/Y', strtotime((string)$r['ngay'])),
+            'time' => substr((string)$r['gioBatDau'], 0, 5) . ' - ' . substr((string)$r['gioKetThuc'], 0, 5),
+            'course' => $r['tenKhoaHoc'] ?: $r['tenLop'],
+            'room' => $place,
+            'teacher' => $r['tenNguoiDay'] ?: 'Giáo viên trung tâm',
+            'status' => $statusMap[$r['trangThai']] ?? $r['trangThai'],
+            'canLeave' => $r['trangThai'] === 'du_kien' && strtotime($r['ngay'].' '.$r['gioBatDau']) > time(),
+        ];
+    }
+
+    public static function portalData(int $parentUserId, ?string $fromDate = null, ?string $toDate = null): array
+    {
+        $parent = Store::one("SELECT u.user_id AS userId, u.hoten AS hoTen, u.sdt, u.email, u.diachi AS diaChi
+            FROM users u WHERE u.user_id=? AND u.is_deleted=0", [$parentUserId]);
+
+        $students = Store::rows("SELECT hv.id, hv.ma_hv AS maHv, hv.ho_ten AS hoTen,
+                hv.ngay_sinh AS ngaySinh, hv.gioi_tinh AS gioiTinh, hv.truong,
+                hv.cap_lop_id AS capLopId, cl.ten AS tenCapLop, hv.trang_thai AS trangThai
+            FROM hoc_vien hv
+            LEFT JOIN cap_lop cl ON cl.id=hv.cap_lop_id
+            WHERE hv.phu_huynh_user_id=? AND hv.deleted_at IS NULL
+            ORDER BY hv.id ASC", [$parentUserId]);
+
+        $schedules = [];
+        $leaveEligibleSessions = [];
+        $learningNotes = [];
+        $invoices = [];
+        $baseSchedSql = self::scheduleSelectSql();
+        $statusMap = [
+            'du_kien' => 'Sắp diễn ra',
+            'dang_day' => 'Đang học',
+            'da_day' => 'Đã hoàn thành',
+            'huy' => 'Đã hủy',
+            'doi' => 'Đã dời lịch',
+        ];
+
+        $defaultFrom = date('Y-m-d', strtotime('-90 days'));
+        $defaultTo = date('Y-m-d', strtotime('+180 days'));
+        foreach ($students as $student) {
+            $sid = (string)$student['id'];
+            $studentIntId = (int)$student['id'];
+
+            // 1. Thời khóa biểu của học viên (không trả về bất kỳ trường đơn giá/lương nào; không cắt mất lịch gần nhất)
+            if ($fromDate !== null && $toDate !== null) {
+                $schedRows = Store::rows(
+                    $baseSchedSql . " AND b.ngay BETWEEN ? AND ? ORDER BY b.ngay ASC, b.gio_bat_dau ASC LIMIT 500",
+                    [$studentIntId, $fromDate, $toDate]
                 );
-                return [
-                    'buoiHocId' => (int)$r['buoiHocId'],
-                    'ngay' => $r['ngay'],
-                    'gioBatDau' => $r['gioBatDau'],
-                    'maLop' => $r['maLop'],
-                    'loai' => $r['loai'],
-                    'trangThai' => $r['trangThai'],
-                    'chuDe' => $r['chuDe'],
-                    'noiDung' => $r['noiDung'],
-                    'baiTap' => $r['baiTap'],
-                    'fileUrl' => $material['url'] ?: $r['fileUrl'],
-                    'fileName' => $material['ten_tep'],
-                    'ghiChuTaiLieu' => $r['ghiChuTaiLieu'],
-                    'hanNop' => $r['hanNop'] ? date('d/m/Y H:i', strtotime($r['hanNop'])) : null,
-                    'date' => date('d/m/Y', strtotime((string)$r['ngay'])),
-                    'time' => substr((string)$r['gioBatDau'], 0, 5) . ' - ' . substr((string)$r['gioKetThuc'], 0, 5),
-                    'course' => $r['tenKhoaHoc'] ?: $r['tenLop'],
-                    'room' => $r['tenCoSo'] ? $r['tenCoSo'].' · '.$room : $room,
-                    'teacher' => $r['tenNguoiDay'] ?: 'Giáo viên trung tâm',
-                    'status' => $statusMap[$r['trangThai']] ?? $r['trangThai'],
-                    'canLeave' => $r['trangThai'] === 'du_kien' && strtotime($r['ngay'].' '.$r['gioBatDau']) > time(),
-                ];
-            }, $schedRows);
+            } else {
+                $upcomingRows = Store::rows(
+                    $baseSchedSql . " AND b.ngay >= CURRENT_DATE() ORDER BY b.ngay ASC, b.gio_bat_dau ASC LIMIT 250",
+                    [$studentIntId]
+                );
+                $pastRows = Store::rows(
+                    $baseSchedSql . " AND b.ngay < CURRENT_DATE() ORDER BY b.ngay DESC, b.gio_bat_dau DESC LIMIT 100",
+                    [$studentIntId]
+                );
+                if (count($upcomingRows) === 250) {
+                    $lastUp = (string)$upcomingRows[count($upcomingRows) - 1]['ngay'];
+                    if ($lastUp < $defaultTo) $defaultTo = $lastUp;
+                }
+                if (count($pastRows) === 100) {
+                    $firstPast = (string)$pastRows[count($pastRows) - 1]['ngay'];
+                    if ($firstPast > $defaultFrom) $defaultFrom = $firstPast;
+                }
+                $schedRows = array_merge(array_reverse($pastRows), $upcomingRows);
+            }
+            $dedupSched = [];
+            foreach ($schedRows as $r) {
+                $dedupSched[(int)$r['buoiHocId']] = self::mapScheduleRow($r, $statusMap);
+            }
+            $schedules[$sid] = array_values($dedupSched);
 
-            // 2. Sổ theo dõi buổi học & điểm bài tập
+            // 1b. Danh sách riêng các buổi sắp tới đủ điều kiện gửi đơn xin nghỉ (luôn lấy từ gần nhất trở đi)
+            $eligibleRows = Store::rows(
+                $baseSchedSql . " AND b.trang_thai='du_kien' AND TIMESTAMP(b.ngay, b.gio_bat_dau) > NOW()
+                  AND NOT EXISTS (
+                      SELECT 1 FROM don_xin_nghi dx
+                      WHERE dx.buoi_hoc_id=b.id AND dx.hoc_vien_id=lhv.hoc_vien_id
+                        AND dx.doi_tuong='hoc_vien' AND dx.trang_thai IN ('cho_duyet','da_duyet')
+                  )
+                ORDER BY b.ngay ASC, b.gio_bat_dau ASC LIMIT 200",
+                [$studentIntId]
+            );
+            $dedupEligible = [];
+            foreach ($eligibleRows as $r) {
+                $dedupEligible[(int)$r['buoiHocId']] = self::mapScheduleRow($r, $statusMap);
+            }
+            $leaveEligibleSessions[$sid] = array_values($dedupEligible);
+
+            // 2. Sổ theo dõi buổi học & điểm bài tập (kèm trường số phục vụ biểu đồ tiến trình)
             $noteRows = Store::rows("SELECT s.id, s.buoi_hoc_id AS buoiHocId, b.ngay, COALESCE(k.ten, l.ten_lop) AS tenKhoaHoc,
                     bt.tieu_de AS baiTap, bt.file_de_bai_url AS fileUrl, bt.han_nop AS hanNop,
                     s.trang_thai_diem_danh AS diemDanh, s.diem_bai_tap_giay AS diemBaiTap,
-                    s.muc_tiep_thu AS mucTiepThu, s.nhan_xet_buoi_hoc AS nhanXetBuoiHoc,
+                    s.muc_tiep_thu AS mucTiepThu, s.thai_do AS thaiDo, s.nhan_xet_buoi_hoc AS nhanXetBuoiHoc,
                     s.nhan_xet_bai_tap AS nhanXetBaiTap
                 FROM so_theo_doi_buoi_hoc s
                 JOIN buoi_hoc b ON b.id=s.buoi_hoc_id
@@ -260,7 +427,7 @@ final class ParentsRepository
                 LEFT JOIN bai_tap bt ON bt.id=COALESCE(s.bai_tap_id,
                     (SELECT MAX(hw.id) FROM bai_tap hw WHERE hw.buoi_hoc_id=b.id))
                 WHERE s.hoc_vien_id=?
-                ORDER BY b.ngay DESC, s.id DESC LIMIT 50", [(int)$student['id']]);
+                ORDER BY b.ngay DESC, s.id DESC LIMIT 100", [$studentIntId]);
 
             $attendMap = [
                 'co_mat' => 'Có mặt',
@@ -271,12 +438,17 @@ final class ParentsRepository
             $learningNotes[$sid] = array_map(static function (array $n) use ($attendMap): array {
                 return [
                     'buoiHocId' => (int)$n['buoiHocId'],
+                    'ngay' => $n['ngay'],
                     'baiTap' => $n['baiTap'],
                     'fileUrl' => $n['fileUrl'],
                     'hanNop' => $n['hanNop'] ? date('d/m/Y H:i', strtotime($n['hanNop'])) : null,
                     'date' => date('d/m/Y', strtotime((string)$n['ngay'])),
                     'course' => $n['tenKhoaHoc'],
+                    'attendCode' => $n['diemDanh'],
                     'attend' => $attendMap[$n['diemDanh']] ?? $n['diemDanh'],
+                    'diemSo' => $n['diemBaiTap'] !== null ? (float)$n['diemBaiTap'] : null,
+                    'mucTiepThuSo' => $n['mucTiepThu'] !== null ? (int)$n['mucTiepThu'] : null,
+                    'thaiDo' => $n['thaiDo'],
                     'score' => $n['diemBaiTap'] !== null ? ($n['diemBaiTap'] . ' / 10') : '—',
                     'star' => $n['mucTiepThu'] !== null ? ($n['mucTiepThu'] . ' / 5 ⭐') : '—',
                     'comment' => $n['nhanXetBuoiHoc'] ?: ($n['nhanXetBaiTap'] ?: 'Đã ghi nhận chuyên cần.'),
@@ -373,10 +545,14 @@ final class ParentsRepository
 
         return [
             'serverTime' => date('c'),
+            'scheduleRange' => ($fromDate !== null && $toDate !== null)
+                ? ['tuNgay' => $fromDate, 'denNgay' => $toDate]
+                : ['tuNgay' => $defaultFrom, 'denNgay' => $defaultTo],
             'parent' => $parent,
             'students' => $students,
             'courses' => $courses,
             'schedules' => $schedules,
+            'leaveEligibleSessions' => $leaveEligibleSessions,
             'learningNotes' => $learningNotes,
             'invoices' => $invoices,
             'leaveRequests' => $leaveRequests,

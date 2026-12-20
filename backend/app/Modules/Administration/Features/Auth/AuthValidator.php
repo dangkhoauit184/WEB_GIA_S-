@@ -82,20 +82,18 @@ final class AuthValidator
         $data = Input::validate($body, [
             'hoTen' => ['string', true],
             'sdt' => ['string', true],
-            'email' => ['email', false],
+            'email' => ['email', true],
             'username' => ['string', true],
             'password' => ['password', true],
             'confirmPassword' => ['string', false],
         ]);
+        $data['email'] = strtolower(trim($data['email']));
         $data['password'] = $body['password'];
         if (array_key_exists('confirmPassword', $body) && $body['confirmPassword'] !== $body['password']) {
             throw new ApiException(400, 'Mật khẩu xác nhận không khớp với mật khẩu đã nhập.', 'PASSWORD_MISMATCH');
         }
         if (!preg_match('/^[a-zA-Z0-9_.-]{3,100}$/', $data['username'])) {
             throw new ApiException(400, 'Tên đăng nhập chỉ gồm chữ, số, dấu gạch dưới hoặc dấu chấm (3-100 ký tự).');
-        }
-        if (empty($data['email'])) {
-            $data['email'] = strtolower($data['username']) . '@phuhuynh.educenter.local';
         }
         return $data;
     }

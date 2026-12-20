@@ -140,6 +140,7 @@ final class AttendanceService
         AttendanceValidator::fields($body, ['loai', 'buoiHocId', 'lyDo', 'ngayMoi', 'gioBatDau', 'gioKetThuc', 'checkinMoi', 'checkoutMoi']);
         $data = Input::validate($body, ['loai'=>[['nghi_day','doi_lich','dieu_chinh_cong'], true], 'buoiHocId'=>['id', true]]);
         $reason = AttendanceValidator::text($body['lyDo'] ?? null, 255, true);
+        $slot = null;
         if ($data['loai'] === 'doi_lich') {
             $slot = Input::validate($body, ['ngayMoi'=>['date', true], 'gioBatDau'=>['time', true], 'gioKetThuc'=>['time', true]]);
             Input::pair($slot, 'gioBatDau', 'gioKetThuc');
@@ -151,10 +152,16 @@ final class AttendanceService
         $checkout = AttendanceValidator::dateTime($body['checkoutMoi'] ?? null, 'Check-out đề nghị');
         if ($data['loai'] === 'dieu_chinh_cong' && (!$checkin || !$checkout)) throw new ApiException(400, 'Vui lòng nhập đủ ngày và giờ Check-in, Check-out đề nghị.');
         if ($data['loai'] === 'dieu_chinh_cong' && $checkout <= $checkin) throw new ApiException(400, 'Check-out đề nghị phải sau Check-in đề nghị.');
-        return Store::transaction(function () use ($data, $actor, $reason, $checkin, $checkout) {
+        return Store::transaction(function () use ($data, $actor, $reason, $checkin, $checkout, $slot) {
             $session = AttendanceRepository::lock($data['buoiHocId'], $actor['userId']);
             if ($session['vai_tro'] !== 'day_chinh') throw new ApiException(403, 'Ca này chưa phân công bạn làm giáo viên chính.');
             $type = $data['loai'];
+            if ($type === 'doi_lich' && $slot !== null
+                && $slot['ngayMoi'] === (string)$session['ngay']
+                && $slot['gioBatDau'] === (string)$session['gio_bat_dau']
+                && $slot['gioKetThuc'] === (string)$session['gio_ket_thuc']) {
+                throw new ApiException(400, 'Ngày hoặc giờ đề xuất đổi lịch phải khác lịch hiện tại của ca học.');
+            }
             $now = Store::one('SELECT NOW() AS now')['now'];
             ShiftRequestPolicy::assertCanRequest(
                 $session,

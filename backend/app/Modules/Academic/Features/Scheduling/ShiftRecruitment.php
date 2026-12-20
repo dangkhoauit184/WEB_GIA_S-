@@ -11,7 +11,7 @@ final class ShiftRecruitment
             u_tao.hoten AS ten_nguoi_tao,
             b.lop_id, b.ngay, b.gio_bat_dau, b.gio_ket_thuc, b.loai AS loai_buoi, b.trang_thai AS trang_thai_buoi,
             COALESCE(b.phong_hoc, l.phong_hoc) AS phong_hoc,
-            COALESCE(b.co_so_id, l.co_so_id) AS co_so_id,
+            CASE WHEN LOWER(TRIM(COALESCE(b.phong_hoc, ''))) IN ('online', 'google meet', 'tại nhà học viên') THEN NULL ELSE COALESCE(b.co_so_id, l.co_so_id) END AS co_so_id,
             l.ma_lop, l.ten_lop, l.loai_lop, l.trang_thai AS trang_thai_lop, l.hinh_thuc, l.dia_diem, l.link_hoc,
             l.mon_hoc_id, l.cap_lop_id, l.khu_vuc_id AS lop_khu_vuc_id,
             m.ten AS ten_mon, cl.ten AS ten_cap_lop,
@@ -30,7 +30,7 @@ final class ShiftRecruitment
         JOIN mon_hoc m ON m.id=l.mon_hoc_id
         JOIN cap_lop cl ON cl.id=l.cap_lop_id
         JOIN users u_tao ON u_tao.user_id=d.nguoi_tao_id
-        LEFT JOIN co_so cs ON cs.id=COALESCE(b.co_so_id, l.co_so_id)
+        LEFT JOIN co_so cs ON cs.id = CASE WHEN LOWER(TRIM(COALESCE(b.phong_hoc, ''))) IN ('online', 'google meet', 'tại nhà học viên') THEN NULL ELSE COALESCE(b.co_so_id, l.co_so_id) END
         LEFT JOIN khu_vuc kv ON kv.id=COALESCE(l.khu_vuc_id, cs.khu_vuc_id)
         WHERE l.deleted_at IS NULL";
 
@@ -70,6 +70,14 @@ final class ShiftRecruitment
             return in_array('tro_giang', $types, true);
         }
         return false;
+    }
+
+    private static function isSessionOnline(array $row): bool
+    {
+        $room = mb_strtolower(trim((string)($row['phong_hoc'] ?? '')));
+        if (in_array($room, ['online', 'google meet'], true)) return true;
+        if ($room !== '' || !empty($row['co_so_id'])) return false;
+        return ($row['hinh_thuc'] ?? '') === 'online';
     }
 
     private static function isPureTutor(array $profile, ?string $accountRole = null): bool
@@ -115,8 +123,7 @@ final class ShiftRecruitment
             $reasons[] = 'Chưa khớp chuyên môn '.$opening['ten_mon'].' · '.$opening['ten_cap_lop'].'.';
         }
 
-        $isOnline = ($opening['hinh_thuc'] ?? '') === 'online'
-            || in_array((string)($opening['phong_hoc'] ?? ''), ['Online', 'Google Meet'], true);
+        $isOnline = self::isSessionOnline($opening);
         $requiredMode = $isOnline ? 'online' : 'offline';
         $modes = array_filter(explode(',', (string)($profile['hinh_thuc_day'] ?? '')));
         if (!in_array($requiredMode, $modes, true)) {
@@ -166,8 +173,8 @@ final class ShiftRecruitment
 
     private static function mapOpening(array $row): array
     {
-        $isOnline = ($row['hinh_thuc'] ?? '') === 'online'
-            || in_array((string)($row['phong_hoc'] ?? ''), ['Online', 'Google Meet'], true);
+        $isOnline = self::isSessionOnline($row);
+        $isHomeMarker = mb_strtolower(trim((string)($row['phong_hoc'] ?? ''))) === 'tại nhà học viên';
         return [
             'id' => (int)$row['id'],
             'maDeXuat' => $row['ma_de_xuat'],
@@ -181,8 +188,8 @@ final class ShiftRecruitment
             'hinhThuc' => $isOnline ? 'online' : 'offline',
             'tenCoSo' => $row['ten_co_so'],
             'tenKhuVuc' => $row['ten_khu_vuc'],
-            'phongHoc' => $row['phong_hoc'],
-            'diaDiem' => $row['dia_diem'],
+            'phongHoc' => $isHomeMarker ? null : $row['phong_hoc'],
+            'diaDiem' => $isOnline ? $row['dia_diem'] : ($isHomeMarker ? 'Tại nhà học viên' : ($row['dia_diem'] ?: ($row['ten_co_so'] ? null : 'Tại nhà học viên'))),
             'ngay' => $row['ngay'],
             'gioBatDau' => $row['gio_bat_dau'],
             'gioKetThuc' => $row['gio_ket_thuc'],

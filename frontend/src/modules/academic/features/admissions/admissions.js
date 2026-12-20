@@ -117,8 +117,8 @@
     body.innerHTML = '<tr><td colspan="4" class="admin-empty">Đang đối chiếu chuyên môn và lịch…</td></tr>';
     if (!id) {
       selectedRequest = null;
-      Admin.$('matchRegion').value = '';
-      Admin.$('budgetSel').value = '';
+      Admin.$('matchRegion').textContent = '—';
+      Admin.$('budgetSel').textContent = '—';
       body.innerHTML = '<tr><td colspan="4" class="admin-empty">Chọn yêu cầu từ bước 1 để tìm người dạy.</td></tr>';
       return;
     }
@@ -127,14 +127,21 @@
       if (version !== matchVersion || !body.isConnected) return;
       selectedRequest = request;
       candidates = rows;
-      Admin.$('matchRegion').value = request.tenKhuVuc || 'Không giới hạn';
-      Admin.$('budgetSel').value = budget(request);
-      Admin.$('matchTitle').textContent = `Ứng viên phù hợp · ${request.tenMonHoc} · ${request.tenCapLop}`;
-      body.innerHTML = rows.map(row => `<tr>
-        <td><b>${Admin.esc(row.hoTen)}</b><br><small>${Admin.esc(row.donViCongTac || 'Người dạy')} · ${row.kinhNghiemNam} năm KN</small></td>
+      Admin.$('matchRegion').textContent = request.tenKhuVuc || (request.hinhThuc === 'online' ? 'Trực tuyến (không giới hạn)' : 'Không giới hạn');
+      Admin.$('budgetSel').textContent = budget(request);
+      Admin.$('matchTitle').textContent = `Ứng viên phù hợp (${rows.length}) · ${request.tenMonHoc} · ${request.tenCapLop}`;
+      body.innerHTML = rows.map((row, idx) => {
+        const score = Number(row.diemPhuHop ?? 0);
+        const scoreTone = score >= 85 ? 'ok' : (score >= 70 ? 'i' : 'w');
+        const topBadge = idx === 0 && rows.length > 1 ? ` ${Admin.tag('Gợi ý #1', 'purple')}` : '';
+        const reasons = Array.isArray(row.lyDoPhuHop) ? row.lyDoPhuHop.slice(0, 3) : [];
+        const workloadText = typeof row.soCaSapToi === 'number' ? `${row.soCaSapToi} ca trong 14 ngày tới` : '';
+        return `<tr>
+        <td><b>${Admin.esc(row.hoTen)}</b>${topBadge}<br><small>${Admin.esc(row.donViCongTac || 'Người dạy')} · ${row.kinhNghiemNam} năm KN</small></td>
         <td>${Admin.esc(row.khuVucs.map(region => region.tenKhuVuc).join(', ') || 'Chưa khai báo')}${row.gioiThieu ? `<br><small class="clamp-2">${Admin.esc(row.gioiThieu)}</small>` : ''}</td>
-        <td>${Admin.tag('Khớp lịch', 'ok')}<br><small>${Admin.esc(schedule(request.lichYeuCau))}</small></td>
-        <td class="act-col">${can('add') ? Admin.button('Đề xuất', 'propose', row.id, 'p') : 'Chỉ xem'}</td></tr>`).join('') || '<tr><td colspan="4" class="admin-empty">Chưa có người dạy khớp đầy đủ chuyên môn, khu vực và lịch yêu cầu.</td></tr>';
+        <td><div class="row" style="gap:4px;flex-wrap:wrap;margin-bottom:4px">${Admin.tag(`${score}/100 · ${row.nhanPhuHop || 'Khớp lịch'}`, scoreTone)}</div><small>${Admin.esc(reasons.join(' · ') || schedule(request.lichYeuCau))}</small>${workloadText ? `<br><small style="color:var(--g500)">${Admin.esc(workloadText)} · ${Admin.esc(schedule(request.lichYeuCau))}</small>` : ''}</td>
+        <td class="act-col">${can('add') ? Admin.button('Đề xuất', 'propose', row.id, 'p') : 'Chỉ xem'}</td></tr>`;
+      }).join('') || '<tr><td colspan="4" class="admin-empty">Chưa có người dạy khớp đầy đủ chuyên môn, khu vực và lịch yêu cầu.</td></tr>';
       body.querySelectorAll('[data-action="propose"]').forEach(button => button.addEventListener('click', () => propose(Number(button.dataset.id))));
     } catch (error) {
       if (version !== matchVersion || !body.isConnected) return;

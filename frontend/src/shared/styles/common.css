@@ -22,8 +22,10 @@
   --ring:0 0 0 3px rgba(13,148,136,.16);
 }
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
-html{font-size:14px;scroll-behavior:smooth}
+html{font-size:14px;scroll-behavior:smooth;max-width:100%;overflow-x:clip}
 body{
+  max-width:100%;
+  overflow-x:clip;
   font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
   font-feature-settings:"cv02","cv03","cv04","cv11";
   color:var(--g900);
@@ -1243,11 +1245,13 @@ input[type="checkbox"],input[type="radio"]{width:auto;box-shadow:none;accent-col
   font-size:10px;
 }
 
-@media(max-width:1024px){.g2,.g2eq,.g3{grid-template-columns:1fr}}
+@media(max-width:1024px){.g2,.g2eq,.g3{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:768px){
-  :root{--side-w:0px}.app{grid-template-columns:1fr}
+  :root{--side-w:0px}.app{grid-template-columns:1fr;max-width:100%}
+  .app,.main-wrap,.main,.card,.cal-shell{max-width:100%;min-width:0}
   .side{position:fixed;left:-280px;width:270px;transition:left .22s ease;z-index:40}.side.open{left:0}
-  .mob-toggle{display:inline-flex!important}.main{padding:18px 16px 56px}.api-bar{left:0}
+  .mob-toggle{display:inline-flex!important}.topbar{padding:8px 14px;gap:8px}.main{padding:18px 14px 56px}.api-bar{left:0}
+  .cal-bar{flex-wrap:wrap;gap:8px;padding:10px 12px}
   .quick-grid{grid-template-columns:repeat(2,1fr)!important}
 }
 
@@ -1576,6 +1580,25 @@ input.is-invalid,select.is-invalid,textarea.is-invalid{border-color:var(--err)!i
 @media(max-width:640px){
   .pub-feat-grid,.pub-tutor-grid,.pub-course-grid,.pub-hero-stats{grid-template-columns:1fr}
   .pub-hero h1{font-size:1.85rem}
+  .tw{-webkit-overflow-scrolling:touch;position:relative}
+  .tw th.act-col,.tw td.act-col{
+    position:sticky;
+    right:0;
+    z-index:2;
+    background:var(--w);
+    box-shadow:-8px 0 12px -8px rgba(15,23,42,.16);
+    padding:8px 8px;
+  }
+  .tw th.act-col{background:var(--g50);z-index:3}
+  .tw tbody tr:hover td.act-col{background:#f8fafc}
+  .tw tbody tr.ec-row-selected td.act-col{background:var(--pri-ll)}
+  .tw td.act-col .act-row,.tw td.act-col .btn-group,.tw td.act-col .row{
+    flex-wrap:wrap;
+    justify-content:flex-end;
+    gap:4px;
+    max-width:136px;
+  }
+  .tw td.act-col .btn.sm{padding:4.5px 8px;font-size:11.5px}
 }
 .account-dialog{position:fixed;inset:0;margin:auto;width:min(760px,calc(100vw - 32px));max-height:90dvh;overflow:auto;padding:0;border:1px solid #dce5ef;border-radius:14px;color:var(--g900);background:#fff;box-shadow:var(--sh-modal)}
 .account-dialog::backdrop{background:#14203380;backdrop-filter:blur(3px)}

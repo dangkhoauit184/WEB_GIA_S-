@@ -153,6 +153,12 @@ final class PermissionsRepository
             if(!Store::one('SELECT user_id FROM users WHERE user_id=? AND is_deleted=0 FOR UPDATE',[$data['userId']])) {
                 throw new ApiException(404,'Không tìm thấy hồ sơ người dùng.','USER_NOT_FOUND');
             }
+            if(Store::one('SELECT account_id FROM account WHERE user_id=? FOR UPDATE',[$data['userId']])) {
+                throw new ApiException(409,'Hồ sơ người dùng này đã được cấp tài khoản đăng nhập.','ACCOUNT_ALREADY_EXISTS');
+            }
+            if(Store::one('SELECT account_id FROM account WHERE username=? FOR UPDATE',[$data['username']])) {
+                throw new ApiException(409,'Tên đăng nhập này đã được sử dụng. Vui lòng chọn tên khác.','USERNAME_EXISTS');
+            }
             self::validateProfile($data['userId'],$group['groupName']);
             $id=Store::insert('account',['user_id'=>$data['userId'],'group_id'=>$data['groupId'],
                 'username'=>$data['username'],'password_hash'=>password_hash($data['password'],PASSWORD_BCRYPT),
@@ -173,6 +179,9 @@ final class PermissionsRepository
             }
             if(($data['status']??null)==='active') {
                 self::validateProfile((int)$before['userId'],$before['groupName']);
+            }
+            if(isset($data['username']) && $data['username']!=='' && Store::one('SELECT account_id FROM account WHERE username=? AND account_id<>? FOR UPDATE',[$data['username'],$id])) {
+                throw new ApiException(409,'Tên đăng nhập này đã được sử dụng. Vui lòng chọn tên khác.','USERNAME_EXISTS');
             }
             Store::update('account','account_id',$id,$data,['username'=>'username','status'=>'status']);
             if(isset($data['status']) && $before['status']!==$data['status']) {

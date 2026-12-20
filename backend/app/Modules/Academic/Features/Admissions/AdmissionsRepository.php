@@ -151,12 +151,104 @@ final class AdmissionsRepository
             if ($request['hinh_thuc'] !== 'ca_hai' && !in_array($request['hinh_thuc'], explode(',', $profile['hinh_thuc_day']), true)) return null;
         }
         // Per-course/per-hour budgets cannot be equated with a per-session profile price.
+        $score = 40; // Baseline: verified subject, grade, format, and conflict-free schedule coverage.
+        $reasons = ['Khớp chuyên môn & lịch'];
+        $roles = array_map('trim', explode(',', (string)$profile['phan_loai']));
+        $formats = array_map('trim', explode(',', (string)$profile['hinh_thuc_day']));
+
+        // 1. Grade focus depth (0-10 pts)
+        $minSpan = null;
+        foreach ($extras['monDays'] as $subj) {
+            if ((int)$subj['monHocId'] === (int)$request['mon_hoc_id']
+                && (int)$subj['capLopTu'] <= (int)$request['cap_lop_id']
+                && (int)$subj['capLopDen'] >= (int)$request['cap_lop_id']) {
+                $span = max(0, (int)$subj['capLopDen'] - (int)$subj['capLopTu']);
+                $minSpan = $minSpan === null ? $span : min($minSpan, $span);
+            }
+        }
+        if ($minSpan !== null && $minSpan <= 3) {
+            $score += 10;
+            $reasons[] = 'Chuyên sâu đúng khối';
+        } elseif ($minSpan !== null && $minSpan <= 6) {
+            $score += 6;
+        } else {
+            $score += 3;
+        }
+
+        // 2. Region & delivery mode alignment (0-20 pts)
+        if ($request['hinh_thuc'] === 'online') {
+            $score += 15;
+            $reasons[] = 'Hỗ trợ dạy trực tuyến';
+        } elseif (!empty($request['khu_vuc_id'])) {
+            $hasRegion = array_filter($extras['khuVucs'], static fn($kv) => (int)$kv['khuVucId'] === (int)$request['khu_vuc_id']);
+            if ($hasRegion) {
+                $score += 15;
+                $reasons[] = 'Đúng khu vực';
+            }
+        } elseif ($extras['khuVucs']) {
+            $score += 10;
+        }
+        if (in_array('online', $formats, true) && in_array('offline', $formats, true)) {
+            $score += 5;
+            $reasons[] = 'Linh hoạt hình thức';
+        }
+
+        // 3. Role fit for requested class format (0-10 pts)
+        if ($request['loai_lop_mong_muon'] === 'nhom') {
+            if (in_array('giao_vien', $roles, true)) {
+                $score += 10;
+                $reasons[] = 'Giáo viên lớp nhóm';
+            } else {
+                $score += 5;
+            }
+        } elseif (in_array('gia_su', $roles, true)) {
+            $score += 10;
+            $reasons[] = 'Gia sư kèm riêng';
+        } elseif (in_array('giao_vien', $roles, true)) {
+            $score += 8;
+            $reasons[] = 'Giáo viên kèm riêng';
+        }
+
+        // 4. Teaching experience (0-10 pts)
+        $exp = max(0, (int)$profile['kinh_nghiem_nam']);
+        $score += min(10, $exp * 2);
+        if ($exp >= 5) {
+            $reasons[] = $exp.' năm kinh nghiệm';
+        } elseif ($exp >= 2) {
+            $reasons[] = $exp.' năm KN';
+        }
+
+        // 5. Upcoming 14-day workload & budget fit (0-10 pts)
+        $workloadRow = Store::one("SELECT COUNT(*) AS n FROM phan_cong_buoi_hoc pc JOIN buoi_hoc b ON b.id=pc.buoi_hoc_id
+            JOIN lop_hoc l ON l.id=b.lop_id WHERE pc.user_id=? AND pc.trang_thai<>'da_go' AND l.deleted_at IS NULL
+            AND b.trang_thai<>'huy' AND b.ngay BETWEEN CURRENT_DATE() AND DATE_ADD(CURRENT_DATE(), INTERVAL 14 DAY)", [$profile['user_id']]);
+        $upcomingSessions = (int)($workloadRow['n'] ?? 0);
+        if ($upcomingSessions <= 4) {
+            $score += 6;
+            $reasons[] = 'Lịch còn thoáng';
+        } elseif ($upcomingSessions <= 10) {
+            $score += 4;
+        } else {
+            $score += 1;
+        }
+        if ($request['don_vi_ngan_sach'] === 'theo_buoi' && isset($request['ngan_sach_max'])
+            && (float)$profile['hoc_phi_buoi_de_xuat'] <= (float)$request['ngan_sach_max']) {
+            $score += 4;
+            $reasons[] = 'Đúng ngân sách';
+        } else {
+            $score += 2;
+        }
+
+        $score = min(100, $score);
+        $tier = $score >= 85 ? 'Rất phù hợp' : ($score >= 70 ? 'Phù hợp tốt' : 'Đạt yêu cầu');
+
         return ['id'=>(int)$profile['id'], 'userId'=>(int)$profile['user_id'], 'maNs'=>$profile['ma_ns'],
-            'hoTen'=>$profile['hoten'], 'donViCongTac'=>$profile['don_vi_cong_tac'], 'kinhNghiemNam'=>(int)$profile['kinh_nghiem_nam'],
+            'hoTen'=>$profile['hoten'], 'donViCongTac'=>$profile['don_vi_cong_tac'], 'kinhNghiemNam'=>$exp,
             'gioiThieu'=>$profile['gioi_thieu'], 'hocPhiBuoiDeXuat'=>(float)$profile['hoc_phi_buoi_de_xuat'],
             'monDays'=>$extras['monDays'], 'khuVucs'=>$extras['khuVucs'], 'lichRanhs'=>$extras['lichRanhs'],
             'nganSachCanThoaThuan'=>isset($request['ngan_sach_min']) || isset($request['ngan_sach_max'])
-                ? $request['don_vi_ngan_sach'] !== 'theo_buoi' : false];
+                ? $request['don_vi_ngan_sach'] !== 'theo_buoi' : false,
+            'diemPhuHop'=>$score, 'nhanPhuHop'=>$tier, 'lyDoPhuHop'=>$reasons, 'soCaSapToi'=>$upcomingSessions];
     }
 
     private static function withinBudget(float $fee, array $request): bool

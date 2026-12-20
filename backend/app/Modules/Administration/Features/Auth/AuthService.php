@@ -91,7 +91,7 @@ final class AuthService
         if (!$account) {
             throw new ApiException(
                 403,
-                'Email Google (' . $verified['email'] . ') chưa được liên kết với tài khoản nào trong hệ thống. Vui lòng liên hệ trung tâm để được cấp/cập nhật email tài khoản, hoặc đăng nhập bằng tên tài khoản và mật khẩu.',
+                'Email Google (' . $verified['email'] . ') chưa được liên kết với tài khoản nào trong hệ thống. Nếu bạn là Phụ huynh mới, vui lòng bấm "Tạo tài khoản Phụ huynh mới" với email này trước; nhân sự nội bộ vui lòng liên hệ quản trị viên trung tâm.',
                 'GOOGLE_ACCOUNT_NOT_LINKED'
             );
         }
@@ -108,6 +108,9 @@ final class AuthService
             $account = Store::one('SELECT account_id,password_hash FROM account WHERE account_id=? AND is_deleted=0 FOR UPDATE', [$user['accountId']]);
             if (!$account || !password_verify($input['currentPassword'], $account['password_hash'])) {
                 throw new ApiException(400, 'Mật khẩu hiện tại không chính xác.', 'INVALID_CURRENT_PASSWORD');
+            }
+            if (password_verify($input['newPassword'], $account['password_hash'])) {
+                throw new ApiException(400, 'Mật khẩu mới không được trùng với mật khẩu hiện tại.', 'SAME_PASSWORD');
             }
             Store::execute('UPDATE account SET password_hash=?, session_version=session_version+1 WHERE account_id=?', [password_hash($input['newPassword'], PASSWORD_BCRYPT), $account['account_id']]);
             Store::audit((int)$user['userId'], 'sua', (int)$user['accountId'], ['action'=>'doi_mat_khau']);
@@ -211,6 +214,7 @@ final class AuthService
                 'accountId' => $accountId,
                 'username' => $data['username'],
                 'hoTen' => $data['hoTen'],
+                'email' => $data['email'],
             ];
         });
     }
@@ -242,6 +246,13 @@ final class AuthService
             if (!$account || !filter_var($account['email'], FILTER_VALIDATE_EMAIL)) {
                 // Uniform response prevents unauthenticated username/email enumeration.
                 return $generic;
+            }
+            if (str_ends_with(strtolower((string)$account['email']), '@phuhuynh.educenter.local')) {
+                throw new ApiException(
+                    400,
+                    'Tài khoản này chưa đăng ký địa chỉ Email thật nên không thể nhận mã OTP. Vui lòng liên hệ quản trị viên trung tâm để cập nhật email hoặc hỗ trợ đặt lại mật khẩu.',
+                    'ACCOUNT_NO_RECOVERY_EMAIL'
+                );
             }
             $previous = AuthRepository::latestOtp((int)$account['account_id']);
             if ((int)($previous['sentAt'] ?? 0) > time() - 60) {
@@ -295,6 +306,9 @@ final class AuthService
                 Store::audit((int)$account['user_id'], 'khac', (int)$account['account_id'], $record);
                 // Commit the failed attempt before returning the validation error.
                 return ['invalidOtp'=>true];
+            }
+            if (password_verify($data['newPassword'], $account['password_hash'])) {
+                throw new ApiException(400, 'Mật khẩu mới không được trùng với mật khẩu hiện tại.', 'SAME_PASSWORD');
             }
             Store::execute('UPDATE account SET password_hash=?, session_version=session_version+1 WHERE account_id=?', [
                 password_hash($data['newPassword'], PASSWORD_BCRYPT), $account['account_id'],

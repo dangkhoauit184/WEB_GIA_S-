@@ -19,9 +19,14 @@
       --landing-glow: rgba(13, 148, 136, 0.14);
     }
 
-    html { scroll-behavior: smooth; }
+    html {
+      scroll-behavior: smooth;
+      max-width: 100%;
+      overflow-x: clip;
+    }
     body.landing-page {
       margin: 0;
+      max-width: 100%;
       background: var(--landing-surface);
       color: var(--landing-ink);
       font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -82,7 +87,8 @@
       gap: 10px;
       text-decoration: none;
       color: var(--landing-ink);
-      flex-shrink: 0;
+      min-width: 0;
+      flex-shrink: 1;
     }
     .l-brand-mark {
       width: 36px;
@@ -345,7 +351,7 @@
       flex-wrap: wrap;
       margin-bottom: 28px;
     }
-    .l-sec-head > div::before {
+    .l-sec-head > div:first-child::before {
       content: "";
       display: block;
       width: 30px;
@@ -378,14 +384,17 @@
     .l-subject-pill {
       display: inline-flex;
       align-items: center;
-      padding: 5px 13px;
+      gap: 6px;
+      padding: 6px 14px;
       border-radius: 999px;
       background: var(--landing-surface);
       border: 1px solid var(--landing-border);
       font-size: 12.5px;
       font-weight: 600;
       color: var(--landing-ink-2);
-      transition: border-color 0.18s, background-color 0.18s, color 0.18s, transform 0.18s var(--landing-ease);
+      cursor: pointer;
+      font-family: inherit;
+      transition: border-color 0.18s, background-color 0.18s, color 0.18s, transform 0.18s var(--landing-ease), box-shadow 0.18s;
     }
     .l-subject-pill:hover {
       border-color: var(--pri-l, #99f6e4);
@@ -393,6 +402,63 @@
       color: var(--pri-d, #0f766e);
       transform: translateY(-1px);
     }
+    .l-subject-pill.on {
+      background: linear-gradient(135deg, #0d9488 0%, #0f766e 100%);
+      border-color: #0f766e;
+      color: #ffffff;
+      box-shadow: 0 6px 14px -8px rgba(13, 148, 136, 0.55);
+    }
+    .l-subject-pill .l-pill-count {
+      display: inline-grid;
+      place-items: center;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 99px;
+      font-size: 11px;
+      font-weight: 700;
+      background: #f1f5f9;
+      color: #475569;
+    }
+    .l-subject-pill.on .l-pill-count {
+      background: rgba(255, 255, 255, 0.22);
+      color: #ffffff;
+    }
+    .l-course-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-bottom: 8px;
+    }
+    .l-course-subject-tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 600;
+      color: #0369a1;
+      background: #f0f9ff;
+      border: 1px solid #bae6fd;
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+    .l-center-contact {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 18px;
+      padding: 13px 16px;
+      margin-bottom: 14px;
+      background: linear-gradient(135deg, #f0fdfa 0%, #eff6ff 100%);
+      border: 1px solid #99f6e4;
+      border-radius: 12px;
+      font-size: 13px;
+      color: var(--landing-ink);
+    }
+    .l-center-contact[hidden] { display: none; }
+    .l-center-contact a {
+      color: var(--pri-d, #0f766e);
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .l-center-contact a:hover { text-decoration: underline; }
 
     /* Horizontal Carousel (Courses & Teachers) */
     .l-carousel-controls {
@@ -738,7 +804,10 @@
     .l-field input,
     .l-field select,
     .l-field textarea {
+      box-sizing: border-box;
       width: 100%;
+      max-width: 100%;
+      min-width: 0;
       padding: 9px 12px;
       border: 1px solid #cbd5e1;
       border-radius: 8px;
@@ -895,11 +964,25 @@
       .l-hero-grid, .l-contact-grid, .l-footer-grid { grid-template-columns: 1fr; }
       .l-section { padding: 48px 0; }
     }
+    .l-hero-grid > *,
+    .l-contact-grid > *,
+    .l-footer-grid > *,
+    .l-form-row > * {
+      min-width: 0;
+    }
     @media (max-width: 600px) {
       .l-courses-grid, .l-teachers-grid { --cols: 1; --gap: 14px; }
       .l-carousel-track.is-scrollable > article { flex: 0 0 min(86%, 340px); }
       .l-steps-grid, .l-form-row { grid-template-columns: 1fr; }
-      .l-header-inner, .landing-wrap { padding-left: 16px; padding-right: 16px; }
+      .l-header-inner, .landing-wrap { padding-left: 14px; padding-right: 14px; }
+      .l-header-inner { gap: 8px; padding-top: 10px; padding-bottom: 10px; }
+      .l-brand-sub { display: none; }
+      .l-brand-name { font-size: 14.5px; white-space: nowrap; }
+      .l-header-actions { gap: 6px; flex-shrink: 1; flex-wrap: wrap; justify-content: flex-end; }
+      .l-header-actions .btn.sm { padding: 6px 10px; font-size: 12px; }
+      .l-form-card, .l-summary-card, .l-course-card { padding: 18px; }
+      .modal-overlay { padding: 12px; }
+      .modal-box { padding: 18px; }
     }
   </style>
 </head>
@@ -1083,6 +1166,7 @@
             </div>
           </div>
 
+          <div id="centerContactBox" class="l-center-contact" hidden></div>
           <div id="campusesContainer" class="l-campus-list" aria-live="polite">
             <div class="l-state">Đang tải thông tin cơ sở…</div>
           </div>
@@ -1178,6 +1262,7 @@
         <div>
           <h4>EduCenter ERP</h4>
           <p>Hệ thống quản lý trung tâm gia sư và bồi dưỡng văn hóa: tiếp nhận nhu cầu, xếp lớp, vận hành buổi học, sổ theo dõi và quản lý học phí trọn khóa.</p>
+          <div id="footerCenterContact" style="margin-top:10px;"></div>
         </div>
         <div>
           <h4>Điều hướng</h4>
@@ -1210,6 +1295,9 @@
   <script>
     const COURSE_DETAILS = {};
     let LANDING_GRADES = [];
+    let LANDING_COURSES = [];
+    let LANDING_SUBJECTS = [];
+    let SELECTED_SUBJECT_ID = '';
 
     function formatVnd(amount) {
       return Number(amount || 0).toLocaleString('vi-VN') + ' đ';
@@ -1654,7 +1742,81 @@
       if (btn.dataset.landingAct === 'redirect-role') AccessService.redirectByRole();
       else if (btn.dataset.landingAct === 'close-enroll-qr') document.getElementById('modalCourseEnrollQr')?.classList.remove('show');
       else if (btn.dataset.landingAct === 'retry-landing') loadPublicLandingData();
+      else if (btn.dataset.landingAct === 'filter-subject') {
+        SELECTED_SUBJECT_ID = String(btn.dataset.subjectId || '');
+        renderSubjectPills();
+        renderCoursesList();
+      } else if (btn.dataset.landingAct === 'consult-subject') {
+        const subjectId = String(btn.dataset.subjectId || '');
+        const sel = document.getElementById('subjectSelect');
+        if (sel && subjectId) sel.value = subjectId;
+        document.getElementById('consultation')?.scrollIntoView({ behavior: 'smooth' });
+      }
     });
+
+    function courseMatchesSubject(course, subjectId) {
+      if (!subjectId) return true;
+      const numericId = Number(subjectId);
+      const ids = Array.isArray(course.monHocIds) ? course.monHocIds.map(Number) : [];
+      return ids.includes(numericId);
+    }
+
+    function renderSubjectPills() {
+      const subjectsEl = document.getElementById('subjectsContainer');
+      if (!subjectsEl) return;
+      if (!LANDING_SUBJECTS.length) {
+        subjectsEl.innerHTML = '';
+        return;
+      }
+      const allBtn = `<button type="button" class="l-subject-pill ${SELECTED_SUBJECT_ID === '' ? 'on' : ''}" data-landing-act="filter-subject" data-subject-id="" aria-pressed="${SELECTED_SUBJECT_ID === ''}">Tất cả <span class="l-pill-count">${LANDING_COURSES.length}</span></button>`;
+      const pills = LANDING_SUBJECTS.map(s => {
+        const sid = String(s.id);
+        const count = LANDING_COURSES.filter(c => courseMatchesSubject(c, sid)).length;
+        const active = SELECTED_SUBJECT_ID === sid;
+        return `<button type="button" class="l-subject-pill ${active ? 'on' : ''}" data-landing-act="filter-subject" data-subject-id="${escapeHtml(sid)}" aria-pressed="${active}">${escapeHtml(s.ten)}${count > 0 ? ` <span class="l-pill-count">${count}</span>` : ''}</button>`;
+      }).join('');
+      subjectsEl.innerHTML = allBtn + pills;
+    }
+
+    function renderCoursesList() {
+      const coursesEl = document.getElementById('coursesListContainer');
+      if (!coursesEl) return;
+      const filtered = LANDING_COURSES.filter(c => courseMatchesSubject(c, SELECTED_SUBJECT_ID));
+      if (filtered.length) {
+        coursesEl.innerHTML = filtered.map(c => {
+          const code = c.ma || `KHOA-${c.id}`;
+          const price = Number(c.hocPhi || 0);
+          const subjectTags = Array.isArray(c.monHocTens) && c.monHocTens.length
+            ? `<div class="l-course-tags">${c.monHocTens.map(name => `<span class="l-course-subject-tag">${escapeHtml(name)}</span>`).join('')}</div>`
+            : '';
+          return `
+            <article class="l-course-card">
+              <div>
+                <span class="l-course-code">${escapeHtml(code)}</span>
+                ${subjectTags}
+                <h3>${escapeHtml(c.ten)}</h3>
+                <p>${escapeHtml(c.moTa || 'Khóa học thu trọn gói theo chương trình của trung tâm.')}</p>
+              </div>
+              <div class="l-course-foot">
+                <div class="l-price">${escapeHtml(formatVnd(price))} <small>/ trọn khóa</small></div>
+                <div class="l-course-actions">
+                  <button type="button" class="btn sm btn-detail" data-code="${escapeHtml(code)}">Chi tiết</button>
+                  <button type="button" class="btn p sm btn-enroll-qr" data-id="${escapeHtml(c.id)}" data-code="${escapeHtml(code)}" data-name="${escapeHtml(c.ten)}" data-price="${escapeHtml(price)}">Đăng ký</button>
+                </div>
+              </div>
+            </article>
+          `;
+        }).join('');
+        bindCourseButtons();
+      } else if (SELECTED_SUBJECT_ID) {
+        const subjectObj = LANDING_SUBJECTS.find(s => String(s.id) === SELECTED_SUBJECT_ID);
+        const subjectName = subjectObj ? subjectObj.ten : 'môn đã chọn';
+        coursesEl.innerHTML = `<div class="l-state"><div>Hiện chưa có khóa học mở sẵn cho môn <b>${escapeHtml(subjectName)}</b>. Phụ huynh có thể xem tất cả khóa học hoặc gửi yêu cầu mở lớp / kèm riêng.</div><div style="margin-top:12px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;"><button type="button" class="btn sm" data-landing-act="filter-subject" data-subject-id="">Xem tất cả khóa học</button><button type="button" class="btn p sm" data-landing-act="consult-subject" data-subject-id="${escapeHtml(SELECTED_SUBJECT_ID)}">Đăng ký tư vấn môn ${escapeHtml(subjectName)}</button></div></div>`;
+      } else {
+        coursesEl.innerHTML = '<div class="l-state">Hiện chưa có khóa học nào mở đăng ký. Bạn có thể gửi yêu cầu tư vấn bên dưới để giáo vụ hỗ trợ.</div>';
+      }
+      CAROUSEL_CONTROLLERS.coursesListContainer?.refresh(true);
+    }
 
     async function loadPublicLandingData() {
       if (typeof HttpService === 'undefined') return;
@@ -1670,6 +1832,11 @@
         const campuses = Array.isArray(data.campuses) ? data.campuses : [];
         const teachers = Array.isArray(data.teachers) ? data.teachers : [];
         LANDING_GRADES = gradeLevels;
+        LANDING_COURSES = courses;
+        LANDING_SUBJECTS = subjects;
+        if (SELECTED_SUBJECT_ID && !subjects.some(s => String(s.id) === SELECTED_SUBJECT_ID)) {
+          SELECTED_SUBJECT_ID = '';
+        }
 
         // Real DB counts only (exact counts from backend stats, fallback to array length)
         const stats = data.stats && typeof data.stats === 'object' ? data.stats : {};
@@ -1678,13 +1845,8 @@
         document.getElementById('statTeachers').textContent = String(stats.teachers ?? teachers.length);
         document.getElementById('statCampuses').textContent = String(stats.campuses ?? campuses.length);
 
-        // Subjects pills + select
-        const subjectsEl = document.getElementById('subjectsContainer');
-        if (subjects.length) {
-          subjectsEl.innerHTML = subjects.map(s => `<span class="l-subject-pill">${escapeHtml(s.ten)}</span>`).join('');
-        } else {
-          subjectsEl.innerHTML = '';
-        }
+        // Subject filter pills + select
+        renderSubjectPills();
         const subjectSelect = document.getElementById('subjectSelect');
         if (subjectSelect) {
           subjectSelect.innerHTML = '<option value="">Chọn môn học</option>' +
@@ -1698,37 +1860,14 @@
             gradeLevels.map(g => `<option value="${escapeHtml(g.id)}">${escapeHtml(g.ten)}</option>`).join('');
         }
 
-        // Courses cards + select
-        const coursesEl = document.getElementById('coursesListContainer');
+        // Courses cache + filtered cards + select
         const courseSelect = document.getElementById('courseSelect');
         Object.keys(COURSE_DETAILS).forEach(k => delete COURSE_DETAILS[k]);
-
-        if (courses.length) {
-          coursesEl.innerHTML = courses.map(c => {
-            const code = c.ma || `KHOA-${c.id}`;
-            const price = Number(c.hocPhi || 0);
-            COURSE_DETAILS[code] = { id: c.id, code, title: c.ten, price, desc: c.moTa || '' };
-            return `
-              <article class="l-course-card">
-                <div>
-                  <span class="l-course-code">${escapeHtml(code)}</span>
-                  <h3>${escapeHtml(c.ten)}</h3>
-                  <p>${escapeHtml(c.moTa || 'Khóa học thu trọn gói theo chương trình của trung tâm.')}</p>
-                </div>
-                <div class="l-course-foot">
-                  <div class="l-price">${escapeHtml(formatVnd(price))} <small>/ trọn khóa</small></div>
-                  <div class="l-course-actions">
-                    <button type="button" class="btn sm btn-detail" data-code="${escapeHtml(code)}">Chi tiết</button>
-                    <button type="button" class="btn p sm btn-enroll-qr" data-id="${escapeHtml(c.id)}" data-code="${escapeHtml(code)}" data-name="${escapeHtml(c.ten)}" data-price="${escapeHtml(price)}">Đăng ký</button>
-                  </div>
-                </div>
-              </article>
-            `;
-          }).join('');
-          bindCourseButtons();
-        } else {
-          coursesEl.innerHTML = '<div class="l-state">Hiện chưa có khóa học nào mở đăng ký. Bạn có thể gửi yêu cầu tư vấn bên dưới để giáo vụ hỗ trợ.</div>';
-        }
+        courses.forEach(c => {
+          const code = c.ma || `KHOA-${c.id}`;
+          COURSE_DETAILS[code] = { id: c.id, code, title: c.ten, price: Number(c.hocPhi || 0), desc: c.moTa || '' };
+        });
+        renderCoursesList();
 
         if (courseSelect) {
           courseSelect.innerHTML =
@@ -1764,6 +1903,31 @@
           }).join('');
         } else {
           tutorsEl.innerHTML = '<div class="l-state">Chưa có hồ sơ đội ngũ giảng dạy công khai trên hệ thống.</div>';
+        }
+
+        // General center contact (hotline & email from cau_hinh)
+        const centerContact = data.centerContact && typeof data.centerContact === 'object' ? data.centerContact : {};
+        const hotline = String(centerContact.hotline || '').trim();
+        const email = String(centerContact.email || '').trim();
+        const contactBox = document.getElementById('centerContactBox');
+        const footerContact = document.getElementById('footerCenterContact');
+        if (contactBox) {
+          const contactItems = [];
+          if (hotline) {
+            const telHref = hotline.replace(/[^\d+]/g, '');
+            contactItems.push(`<span>Hotline tổng đài: <a href="tel:${escapeHtml(telHref)}">${escapeHtml(hotline)}</a></span>`);
+          }
+          if (email) {
+            contactItems.push(`<span>Email hỗ trợ: <a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a></span>`);
+          }
+          contactBox.innerHTML = contactItems.join('');
+          contactBox.hidden = contactItems.length === 0;
+        }
+        if (footerContact) {
+          const lines = [];
+          if (hotline) lines.push(`<p>Hotline: <a href="tel:${escapeHtml(hotline.replace(/[^\d+]/g, ''))}">${escapeHtml(hotline)}</a></p>`);
+          if (email) lines.push(`<p>Email: <a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a></p>`);
+          footerContact.innerHTML = lines.join('');
         }
 
         // Campuses (public contact from DB only)

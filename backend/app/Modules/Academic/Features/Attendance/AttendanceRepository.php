@@ -16,7 +16,7 @@ final class AttendanceRepository
             AND bc.nam=YEAR(b.ngay) AND bc.thang=MONTH(b.ngay)),\'mo\') AS ky_cong
         FROM buoi_hoc b JOIN lop_hoc l ON l.id=b.lop_id
         JOIN phan_cong_buoi_hoc pc ON pc.buoi_hoc_id=b.id AND pc.trang_thai<>\'da_go\'
-        LEFT JOIN co_so cs ON cs.id=COALESCE(b.co_so_id,l.co_so_id)
+        LEFT JOIN co_so cs ON cs.id = CASE WHEN LOWER(TRIM(COALESCE(b.phong_hoc, \'\'))) IN (\'online\', \'google meet\', \'tại nhà học viên\') THEN NULL ELSE COALESCE(b.co_so_id,l.co_so_id) END
         JOIN mon_hoc m ON m.id=l.mon_hoc_id JOIN cap_lop cl ON cl.id=l.cap_lop_id
         WHERE l.deleted_at IS NULL AND pc.user_id=?';
 

@@ -34,4 +34,13 @@ final class StaffService
         TeachersRepository::update((int)$person['nhan_su_id'],$id,TeachersValidator::validate($body,false),(int)$actor['userId']);
         return self::profile($id);
     }
+    public static function setPublicVisibility(int $id, array $body): array
+    {
+        $actor = PermissionsFilter::administer();
+        if (array_diff(array_keys($body), ['hienThiCongKhai']) || !array_key_exists('hienThiCongKhai', $body)) {
+            \App\Shared\Input::fail('fields');
+        }
+        $data = \App\Shared\Input::validate($body, ['hienThiCongKhai' => ['bool', true]]);
+        return StaffRepository::setPublicVisibility($id, (bool)$data['hienThiCongKhai'], $actor);
+    }
 }

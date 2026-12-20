@@ -41,10 +41,36 @@ final class CatalogRepository
         }
     }
 
+    private static function assertUnique(string $resource, array $data, int $excludeId = 0): void
+    {
+        if ($resource === 'courses' && !empty($data['ma'])
+            && Store::one('SELECT id FROM khoa_hoc WHERE ma=? AND id<>? FOR UPDATE', [$data['ma'], $excludeId])) {
+            throw new ApiException(409, 'Mã khóa học "'.$data['ma'].'" đã tồn tại. Vui lòng nhập mã khóa khác.', 'COURSE_CODE_EXISTS');
+        }
+        if ($resource === 'subjects' && !empty($data['ma'])
+            && Store::one('SELECT id FROM mon_hoc WHERE ma=? AND id<>? FOR UPDATE', [$data['ma'], $excludeId])) {
+            throw new ApiException(409, 'Mã môn học "'.$data['ma'].'" đã tồn tại. Vui lòng nhập mã môn khác.', 'SUBJECT_CODE_EXISTS');
+        }
+        if ($resource === 'campuses' && !empty($data['maCoSo'])
+            && Store::one('SELECT id FROM co_so WHERE ma_co_so=? AND id<>? FOR UPDATE', [$data['maCoSo'], $excludeId])) {
+            throw new ApiException(409, 'Mã cơ sở "'.$data['maCoSo'].'" đã tồn tại. Vui lòng nhập mã cơ sở khác.', 'CAMPUS_CODE_EXISTS');
+        }
+        if ($resource === 'regions' && !empty($data['ten'])) {
+            $city = $data['thanhPho'] ?? null;
+            if ($city === null && $excludeId > 0) {
+                $city = Store::one('SELECT thanh_pho FROM khu_vuc WHERE id=?', [$excludeId])['thanh_pho'] ?? 'TP. Hồ Chí Minh';
+            }
+            if (Store::one('SELECT id FROM khu_vuc WHERE ten=? AND thanh_pho=? AND id<>? FOR UPDATE', [$data['ten'], $city ?: 'TP. Hồ Chí Minh', $excludeId])) {
+                throw new ApiException(409, 'Khu vực "'.$data['ten'].'" đã tồn tại trong cùng thành phố.', 'REGION_EXISTS');
+            }
+        }
+    }
+
     public static function create(string $resource,array $data,int $actor): array
     {
         return Store::transaction(function() use($resource,$data,$actor) {
-            self::relations($resource,$data); $definition=CatalogModel::definition($resource); $values=[];
+            self::relations($resource,$data); self::assertUnique($resource,$data);
+            $definition=CatalogModel::definition($resource); $values=[];
             foreach($data as $key=>$value) $values[$definition['fields'][$key]]=$value;
             $id=Store::insert($definition['table'],$values); $after=self::find($resource,$id);
             Store::recordAudit($actor,'them',$definition['table'],$id,null,$after);
@@ -56,6 +82,7 @@ final class CatalogRepository
     {
         return Store::transaction(function() use($resource,$id,$data,$actor) {
             $before=self::find($resource,$id,true); self::relations($resource,$data);
+            self::assertUnique($resource,$data,$id);
             $definition=CatalogModel::definition($resource);
             Store::update($definition['table'],'id',$id,$data,$definition['fields']);
             $after=self::find($resource,$id);
@@ -66,17 +93,38 @@ final class CatalogRepository
 
     public static function settings(): array
     {
-        return Store::rows("SELECT khoa,gia_tri AS giaTri,mo_ta AS moTa,updated_at AS updatedAt FROM cau_hinh WHERE khoa NOT LIKE 'phong_hoc.%' AND khoa NOT LIKE 'payment.%' ORDER BY khoa");
+        $rows = Store::rows("SELECT khoa,gia_tri AS giaTri,mo_ta AS moTa,updated_at AS updatedAt FROM cau_hinh WHERE khoa NOT LIKE 'phong_hoc.%' AND khoa NOT LIKE 'payment.%' AND khoa<>'public_hidden_teacher_ids' ORDER BY khoa");
+        $byKey = array_column($rows, null, 'khoa');
+        $defaults = [
+            'hotline_trung_tam' => ['khoa' => 'hotline_trung_tam', 'giaTri' => '', 'moTa' => 'Hotline tổng đài tư vấn hiển thị trên website công khai', 'updatedAt' => null],
+            'email_trung_tam' => ['khoa' => 'email_trung_tam', 'giaTri' => '', 'moTa' => 'Email liên hệ chung hiển thị trên website công khai', 'updatedAt' => null],
+        ];
+        foreach ($defaults as $k => $def) {
+            if (!isset($byKey[$k])) {
+                $rows[] = $def;
+            }
+        }
+        return $rows;
     }
 
     public static function setting(string $key,string $value,int $actor): array
     {
         return Store::transaction(function() use($key,$value,$actor) {
-            $before=Store::one('SELECT * FROM cau_hinh WHERE khoa=? FOR UPDATE',[$key])
-                ?? throw new ApiException(404,'Cấu hình chưa được khởi tạo.','SETTING_NOT_FOUND');
-            Store::execute('UPDATE cau_hinh SET gia_tri=? WHERE khoa=?',[$value,$key]);
+            $upsertDescriptions = [
+                'hotline_trung_tam' => 'Hotline tổng đài tư vấn hiển thị trên website công khai',
+                'email_trung_tam' => 'Email liên hệ chung hiển thị trên website công khai',
+            ];
+            $before=Store::one('SELECT * FROM cau_hinh WHERE khoa=? FOR UPDATE',[$key]);
+            if(!$before) {
+                if (!isset($upsertDescriptions[$key])) {
+                    throw new ApiException(404,'Cấu hình chưa được khởi tạo.','SETTING_NOT_FOUND');
+                }
+                Store::execute('INSERT INTO cau_hinh(khoa,gia_tri,mo_ta) VALUES(?,?,?)',[$key,$value,$upsertDescriptions[$key]]);
+            } else {
+                Store::execute('UPDATE cau_hinh SET gia_tri=? WHERE khoa=?',[$value,$key]);
+            }
             $after=Store::one('SELECT * FROM cau_hinh WHERE khoa=?',[$key]);
-            Store::recordAudit($actor,'sua','cau_hinh',null,$before,$after);
+            Store::recordAudit($actor,$before?'sua':'them','cau_hinh',null,$before,$after);
             return ['khoa'=>$key,'giaTri'=>$after['gia_tri'],'moTa'=>$after['mo_ta'],'updatedAt'=>$after['updated_at']];
         });
     }

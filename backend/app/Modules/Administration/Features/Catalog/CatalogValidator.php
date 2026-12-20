@@ -60,6 +60,24 @@ final class CatalogValidator
             if (array_keys($body)!==['giaTri'] || $body['giaTri']!=='khong') Input::fail('giaTri');
             return 'khong';
         }
+        if ($key==='hotline_trung_tam') {
+            if (array_diff(array_keys($body),['giaTri']) || !array_key_exists('giaTri',$body)) Input::fail('fields');
+            $val = trim((string)($body['giaTri'] ?? ''));
+            if (mb_strlen($val) > 30) throw new ApiException(400,'Số hotline không vượt quá 30 ký tự.');
+            if ($val !== '' && !preg_match('/^[0-9+\s().-]{6,30}$/', $val)) {
+                throw new ApiException(400,'Số hotline chỉ gồm chữ số và ký tự +, khoảng trắng, gạch nối (6–30 ký tự).');
+            }
+            return $val;
+        }
+        if ($key==='email_trung_tam') {
+            if (array_diff(array_keys($body),['giaTri']) || !array_key_exists('giaTri',$body)) Input::fail('fields');
+            $val = trim((string)($body['giaTri'] ?? ''));
+            if (mb_strlen($val) > 150) throw new ApiException(400,'Email trung tâm không vượt quá 150 ký tự.');
+            if ($val !== '' && !filter_var($val, FILTER_VALIDATE_EMAIL)) {
+                throw new ApiException(400,'Email trung tâm không đúng định dạng.');
+            }
+            return $val;
+        }
         $range=match($key) {
             'han_nhap_bao_cao_gio'=>[1,8760],
             default=>throw new ApiException(404,'Không tìm thấy cấu hình được hỗ trợ.','SETTING_NOT_FOUND'),

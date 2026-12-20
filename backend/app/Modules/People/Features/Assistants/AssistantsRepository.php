@@ -25,7 +25,7 @@ final class AssistantsRepository
         JOIN phan_cong_buoi_hoc pc ON pc.buoi_hoc_id=b.id AND pc.trang_thai<>\'da_go\' AND pc.vai_tro=\'tro_giang\'
         LEFT JOIN phan_cong_buoi_hoc pc_gv ON pc_gv.buoi_hoc_id=b.id AND pc_gv.trang_thai<>\'da_go\' AND pc_gv.vai_tro=\'day_chinh\'
         LEFT JOIN users u_gv ON u_gv.user_id=pc_gv.user_id
-        LEFT JOIN co_so cs ON cs.id=COALESCE(b.co_so_id, l.co_so_id)
+        LEFT JOIN co_so cs ON cs.id = CASE WHEN LOWER(TRIM(COALESCE(b.phong_hoc, \'\'))) IN (\'online\', \'google meet\', \'tại nhà học viên\') THEN NULL ELSE COALESCE(b.co_so_id, l.co_so_id) END
         JOIN mon_hoc m ON m.id=l.mon_hoc_id
         JOIN cap_lop cl ON cl.id=l.cap_lop_id
         WHERE l.deleted_at IS NULL AND pc.user_id=?';

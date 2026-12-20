@@ -517,7 +517,9 @@ try {
     $deleteBody=array_replace($staffSessionBody,['ngay'=>$deleteDate,'coSoId'=>$intakeCampusA['id'],'phongHoc'=>'DELETE-'.$suffix]);
     $deletable=requestOk('/api/academic/scheduling/operations-sessions','POST',$deleteBody,$staffToken,201)['ids'][0];
     check((int)Store::one('SELECT co_so_id FROM buoi_hoc WHERE id=?',[$deletable])['co_so_id']===$intakeCampusA['id'],'session stores chosen campus');
-    requestOk('/api/academic/scheduling/operations-sessions/'.$deletable,'PUT',array_replace($deleteBody,['coSoId'=>null]),$staffToken);
+    check(http('/api/academic/scheduling/operations-sessions/'.$deletable,'PUT',array_replace($deleteBody,['coSoId'=>null]),$staffToken)[0]===400,'staff cannot keep a campus room when switching to home');
+    check((int)Store::one('SELECT co_so_id FROM buoi_hoc WHERE id=?',[$deletable])['co_so_id']===$intakeCampusA['id'],'invalid switch leaves existing campus unchanged');
+    requestOk('/api/academic/scheduling/operations-sessions/'.$deletable,'PUT',array_replace($deleteBody,['coSoId'=>null,'phongHoc'=>null]),$staffToken);
     check(Store::one('SELECT co_so_id FROM buoi_hoc WHERE id=?',[$deletable])['co_so_id']===null,'explicit home location clears campus even when class belongs to a campus');
     $listedDelete=array_values(array_filter(requestOk('/api/academic/scheduling/sessions?lopId='.$staffClass['id'],'GET',null,$staffToken),fn($row)=>$row['id']===$deletable))[0];
     check($listedDelete['chuaBatDau']===true,'server exposes unstarted scheduling state');
@@ -591,6 +593,285 @@ try {
     check(http('/api/people/parents/portal','GET',null,$token)[0]===403,'admin cannot access parent-only portal endpoint');
     check(http('/api/people/parents/enrollments','POST',['khoaHocId'=>$activeCourse['id'],'hoTenHocVien'=>'Admin không được đăng ký'],$token)[0]===403,'admin cannot self-enroll through parent course endpoint');
     check(http('/api/people/parents/enrollments','POST',['khoaHocId'=>$activeCourse['id'],'hoTenHocVien'=>'Staff không được đăng ký'],$staffToken)[0]===403,'staff cannot self-enroll through parent course endpoint');
+
+    // 5. TV1 Regression Suite (2026-12-15):
+    // 5a. Parent self-registration requires real email & legacy @phuhuynh.educenter.local gives clear 400 on OTP recovery.
+    $regPhone='09'.str_pad((string)random_int(10000000,99999999),8,'0',STR_PAD_LEFT);
+    check(http('/api/auth/register','POST',['hoTen'=>'PH Thiếu Email','sdt'=>$regPhone,'username'=>'ph_noemail_'.$suffix,'password'=>'Reg@12345','confirmPassword'=>'Reg@12345'])[0]===400,'POST /api/auth/register requires email');
+    $regEmail="ph.reg.$suffix@example.test";
+    $registeredParent=requestOk('/api/auth/register','POST',['hoTen'=>'PH Có Email','sdt'=>$regPhone,'email'=>$regEmail,'username'=>'ph_email_'.$suffix,'password'=>'Reg@12345','confirmPassword'=>'Reg@12345'],null,201);
+    check(($registeredParent['email']??'')===$regEmail && Store::one('SELECT email FROM users WHERE user_id=?',[$registeredParent['userId']])['email']===$regEmail,'POST /api/auth/register stores normalized real email');
+    $legacyNoEmailUser=Store::insert('users',['hoten'=>'PH Cũ Không Email','email'=>"legacy.$suffix@phuhuynh.educenter.local"]);
+    Store::insert('account',['user_id'=>$legacyNoEmailUser,'group_id'=>$groupIds['PhuHuynh'],'username'=>'legacy_ph_'.$suffix,'password_hash'=>password_hash('Legacy@123',PASSWORD_BCRYPT),'status'=>'active']);
+    [$legacyOtpStatus,$legacyOtpErr]=http('/api/auth/forgot-password/send-otp','POST',['identifier'=>'legacy_ph_'.$suffix]);
+    check($legacyOtpStatus===400 && ($legacyOtpErr['code']??'')==='ACCOUNT_NO_RECOVERY_EMAIL','legacy synthetic @phuhuynh.educenter.local account returns 400 ACCOUNT_NO_RECOVERY_EMAIL instead of 503');
+
+    // 5b. Self password change & OTP reset reject reusing current password (400 SAME_PASSWORD), while Admin reset allows any valid password (OWASP).
+    $regToken=requestOk('/api/auth/login','POST',['username'=>'ph_email_'.$suffix,'password'=>'Reg@12345'])['token'];
+    [$samePwdStatus,$samePwdErr]=http('/api/auth/change-password','PUT',['currentPassword'=>'Reg@12345','newPassword'=>'Reg@12345','confirmPassword'=>'Reg@12345'],$regToken);
+    check($samePwdStatus===400 && ($samePwdErr['code']??'')==='SAME_PASSWORD','change-password rejects reusing current password');
+    $mockMailer = new class extends \CodeIgniter\Email\Email {
+        public string $sentBody = '';
+        public function send($autoClear = true) { $this->sentBody = $this->body; return true; }
+    };
+    \Config\Services::injectMock('email', $mockMailer);
+    try {
+        AuthService::sendOtp(['identifier'=>'ph_email_'.$suffix]);
+        preg_match('/\b[0-9]{6}\b/', $mockMailer->sentBody, $regOtpMatch);
+        [$sameOtpResetStatus,$sameOtpResetErr]=http('/api/auth/forgot-password/reset','POST',[
+            'identifier'=>'ph_email_'.$suffix,'otp'=>$regOtpMatch[0],'newPassword'=>'Reg@12345','confirmPassword'=>'Reg@12345'
+        ]);
+        check($sameOtpResetStatus===400 && ($sameOtpResetErr['code']??'')==='SAME_PASSWORD','forgot-password reset rejects reusing current password');
+    } finally {
+        \Config\Services::resetSingle('email');
+    }
+    requestOk($permissions.'/accounts/'.$createdId.'/password','PUT',['password'=>'Changed@123'],$token);
+
+    // 5c. Admin staff profile update & teacher creation reject duplicate/overlapping availability slots (400).
+    check(http('/api/administration/staff/'.$personId.'/profile','PUT',[
+        'lichRanhs'=>[['thu'=>2,'gioBatDau'=>'18:00','gioKetThuc'=>'20:00'],['thu'=>2,'gioBatDau'=>'18:00','gioKetThuc'=>'20:00']]
+    ],$token)[0]===400,'Admin staff profile update rejects duplicate availability slots');
+    check(http('/api/people/teachers','POST',[
+        'maNs'=>'NS-OV-'.$suffix,'hoTen'=>'GV Trùng Giờ','email'=>"ov.$suffix@example.test",'phanLoai'=>'giao_vien',
+        'lichRanhs'=>[['thu'=>4,'gioBatDau'=>'18:00','gioKetThuc'=>'20:00'],['thu'=>4,'gioBatDau'=>'19:30','gioKetThuc'=>'21:00']]
+    ],$token)[0]===400,'POST /api/people/teachers rejects overlapping availability slots');
+
+    // 5d. Specific duplicate field messages/codes (409) instead of generic "Dữ liệu đã tồn tại." across Admin create/update endpoints.
+    [$dupEmailSt,$dupEmailBody]=http('/api/administration/staff','POST',[
+        'hoTen'=>'NV Trùng Email','email'=>"operator.$suffix@example.test",'sdt'=>'09'.str_pad((string)random_int(10000000,99999999),8,'0',STR_PAD_LEFT),
+        'role'=>'NhanVien','username'=>'unique_u1_'.$suffix,'password'=>'Staff@123'
+    ],$token);
+    check($dupEmailSt===409 && ($dupEmailBody['code']??'')==='EMAIL_EXISTS' && ($dupEmailBody['message']??'')!=='Dữ liệu đã tồn tại.','Admin staff create reports specific EMAIL_EXISTS error');
+    [$dupPhoneSt,$dupPhoneBody]=http('/api/administration/staff','POST',[
+        'hoTen'=>'NV Trùng SĐT','email'=>"unique.e1.$suffix@example.test",'sdt'=>$phone,
+        'role'=>'NhanVien','username'=>'unique_u2_'.$suffix,'password'=>'Staff@123'
+    ],$token);
+    check($dupPhoneSt===409 && ($dupPhoneBody['code']??'')==='PHONE_EXISTS' && ($dupPhoneBody['message']??'')!=='Dữ liệu đã tồn tại.','Admin staff create reports specific PHONE_EXISTS error');
+    [$dupUserSt,$dupUserBody]=http('/api/administration/staff','POST',[
+        'hoTen'=>'NV Trùng Username','email'=>"unique.e2.$suffix@example.test",'sdt'=>'09'.str_pad((string)random_int(10000000,99999999),8,'0',STR_PAD_LEFT),
+        'role'=>'NhanVien','username'=>'operator_'.$suffix,'password'=>'Staff@123'
+    ],$token);
+    check($dupUserSt===409 && ($dupUserBody['code']??'')==='USERNAME_EXISTS' && ($dupUserBody['message']??'')!=='Dữ liệu đã tồn tại.','Admin staff create reports specific USERNAME_EXISTS error');
+    $cand2=Store::insert('users',['hoten'=>'Ứng viên TK 2','email'=>"cand2.$suffix@example.test"]);
+    [$dupAccUserSt,$dupAccUserBody]=http($permissions.'/accounts','POST',[
+        'userId'=>$cand2,'groupId'=>$groupIds['PhuHuynh'],'username'=>'operator_'.$suffix,'password'=>'Initial@123'
+    ],$token);
+    check($dupAccUserSt===409 && ($dupAccUserBody['code']??'')==='USERNAME_EXISTS','Permissions createAccount reports specific USERNAME_EXISTS error');
+    [$dupParentPhoneSt,$dupParentPhoneBody]=http('/api/people/parents','POST',[
+        'hoTen'=>'PH Trùng SĐT','sdt'=>$regPhone,'email'=>"unique.ph.$suffix@example.test"
+    ],$token);
+    check($dupParentPhoneSt===409 && ($dupParentPhoneBody['code']??'')==='PHONE_EXISTS','Parents create reports specific PHONE_EXISTS error');
+
+    // 5e. Student-home session ("Tại nhà học viên": isOnline=false, coSoId=null) rejects campus room & Offline session on Online class keeps offline location.
+    $homeErrDate=(new DateTimeImmutable($reschedDate))->modify('+21 days')->format('Y-m-d');
+    check(http('/api/academic/scheduling/admin-sessions','POST',array_replace($deleteBody,[
+        'ngay'=>$homeErrDate,'isOnline'=>false,'coSoId'=>null,'phongHoc'=>'Phong-'.$suffix
+    ]),$token)[0]===400,'Offline session at student home (coSoId=null) rejects campus room');
+    $onlineTutorClass=requestOk('/api/academic/classes','POST',[
+        'maLop'=>'KEM-ONL-'.$suffix,'tenLop'=>'Lớp Kèm 1:2 Trực tuyến','loaiLop'=>'kem_1_2','hinhThuc'=>'online',
+        'monHocId'=>1,'capLopId'=>9,'nguoiDayChinhId'=>$intakeTeacher2['id'],'khoaHocId'=>$activeCourse['id'],
+        'siSoToiDa'=>2,'ngayBatDau'=>date('Y-m-d'),'cachThuPhi'=>'theo_khoa','cachTinhLuong'=>'theo_gio'
+    ],$token,201);
+    $homeOnOnlineDate=(new DateTimeImmutable($homeErrDate))->modify('+7 days')->format('Y-m-d');
+    $homeOnOnlineId=requestOk('/api/academic/scheduling/admin-sessions','POST',[
+        'lopId'=>$onlineTutorClass['id'],'ngay'=>$homeOnOnlineDate,'gioBatDau'=>'14:00','gioKetThuc'=>'16:00',
+        'userId'=>$intakeTeacher2['userId'],'troGiangIds'=>[],'isOnline'=>false,'coSoId'=>null,'phongHoc'=>null,'repeatCount'=>1
+    ],$token,201)['ids'][0];
+    check(http('/api/academic/scheduling/admin-sessions/'.$homeOnOnlineId,'PUT',[
+        'lopId'=>$onlineTutorClass['id'],'ngay'=>$homeOnOnlineDate,'gioBatDau'=>'14:00','gioKetThuc'=>'16:00',
+        'userId'=>$intakeTeacher2['userId'],'troGiangIds'=>[],'isOnline'=>false,'coSoId'=>null,'phongHoc'=>'Phong-'.$suffix,'repeatCount'=>1
+    ],$token)[0]===400,'PUT student-home session rejects a campus room');
+    $homeStored=Store::one('SELECT co_so_id,phong_hoc FROM buoi_hoc WHERE id=?',[$homeOnOnlineId]);
+    check($homeStored['co_so_id']===null && $homeStored['phong_hoc']==='Tại nhà học viên','Offline student-home session on an Online class stores explicit home marker');
+    $roomNamesAfterHome=array_map(fn($r)=>mb_strtolower(trim((string)$r['ten'])),requestOk($catalog.'/rooms','GET',null,$token));
+    check(!in_array('tại nhà học viên',$roomNamesAfterHome,true),'room catalog never leaks Tại nhà học viên marker');
+    $recHome=requestOk('/api/academic/scheduling/openings','POST',[
+        'buoiHocId'=>$homeOnOnlineId,'vaiTro'=>'tro_giang','yeuCau'=>'Tuyển TG hỗ trợ tại nhà'
+    ],$token,201);
+    check(($recHome['hinhThuc']??'')==='offline' && ($recHome['diaDiem']??'')==='Tại nhà học viên','ShiftRecruitment reports Offline + Tại nhà học viên for offline session on online class');
+    $campusClassHomeDate=(new DateTimeImmutable($homeOnOnlineDate))->modify('+7 days')->format('Y-m-d');
+    $campusClassHomeId=requestOk('/api/academic/scheduling/admin-sessions','POST',[
+        'lopId'=>$staffClass['id'],'ngay'=>$campusClassHomeDate,'gioBatDau'=>'18:00','gioKetThuc'=>'20:00',
+        'userId'=>$intakeTeacher2['userId'],'troGiangIds'=>[],'isOnline'=>false,'coSoId'=>null,'phongHoc'=>null,'repeatCount'=>1
+    ],$token,201)['ids'][0];
+    $campusHomeRow=Store::one('SELECT co_so_id,phong_hoc FROM buoi_hoc WHERE id=?',[$campusClassHomeId]);
+    check($campusHomeRow['co_so_id']===null && $campusHomeRow['phong_hoc']==='Tại nhà học viên','POST student-home session on campus class persists co_so_id=NULL despite trg_buoi_bi default');
+    $teacherHomeDetail=requestOk('/api/academic/attendance/sessions/'.$campusClassHomeId,'GET',null,$intakeTeacher2Token);
+    check($teacherHomeDetail['tenCoSo']===null && $teacherHomeDetail['phongHoc']==='Tại nhà học viên','student-home session on campus class clears inherited campus and room on teaching portal');
+
+    // 6. TV2 Regression Suite (2026-12-15):
+    // 6a. Approving a teacher [Đổi lịch] request whose proposed date/time has already passed is rejected (409), and same-class time collision returns specific 409.
+    $pastTargetSessionDate=(new DateTimeImmutable($campusClassHomeDate))->modify('+7 days')->format('Y-m-d');
+    $pastTargetSession=requestOk('/api/academic/scheduling/operations-sessions','POST',array_replace($deleteBody,[
+        'ngay'=>$pastTargetSessionDate,'gioBatDau'=>'18:00','gioKetThuc'=>'20:00','phongHoc'=>'P-PAST-'.$suffix
+    ]),$staffToken,201)['ids'][0];
+    $stalePastDay=(new DateTimeImmutable('yesterday',new DateTimeZone('Asia/Ho_Chi_Minh')))->format('Y-m-d');
+    $staleLeaveId=Store::insert('don_xin_nghi',[
+        'buoi_hoc_id'=>$pastTargetSession,'doi_tuong'=>'day_chinh','nguoi_gui_id'=>$intakeTeacher2['userId'],
+        'ly_do'=>'[Đổi lịch] Xin dời nhưng giáo vụ duyệt trễ · Đề xuất '.$stalePastDay.' 18:00:00–20:00:00'
+    ]);
+    $pendingList=requestOk('/api/academic/leave-requests/personal','GET',null,$staffToken);
+    $preview=array_column($pendingList,null,'id')[$staleLeaveId];
+    check($preview['ngay']===$pastTargetSessionDate && $preview['lichDeXuat']===['ngay'=>$stalePastDay,'gioBatDau'=>'18:00:00','gioKetThuc'=>'20:00:00'],'personal requests expose current and proposed schedules');
+    [$staleStatus,$staleBody]=http('/api/academic/leave-requests/personal/'.$staleLeaveId.'/decide','POST',['trangThai'=>'da_duyet'],$staffToken);
+    check($staleStatus===409 && str_contains($staleBody['message']??'','đã qua'),'approving reschedule to a past date/time is rejected with clear 409 message');
+    $collideLeaveId=Store::insert('don_xin_nghi',[
+        'buoi_hoc_id'=>$pastTargetSession,'doi_tuong'=>'day_chinh','nguoi_gui_id'=>$intakeTeacher2['userId'],
+        'ly_do'=>'[Đổi lịch] Xin dời trùng lịch lớp · Đề xuất '.$campusClassHomeDate.' 18:30:00–20:30:00'
+    ]);
+    [$collideSt,$collideBody]=http('/api/academic/leave-requests/personal/'.$collideLeaveId.'/decide','POST',['trangThai'=>'da_duyet'],$staffToken);
+    check($collideSt===409 && str_contains($collideBody['message']??'','trùng khung giờ') && ($collideBody['message']??'')!=='Dữ liệu đã tồn tại.',
+        'approving reschedule overlapping another session of the same class returns specific 409 conflict message');
+
+    // 6b. Giáo vụ operations-sessions scheduling "Tại nhà học viên" on online class & Parent Portal display accuracy.
+    $staffOnlHomeDate=(new DateTimeImmutable($pastTargetSessionDate))->modify('+7 days')->format('Y-m-d');
+    $staffParentEnr=requestOk('/api/academic/classes/'.$onlineTutorClass['id'].'/enrollments','POST',['hocVienId'=>$studentId],$token,201);
+    check(is_array($staffParentEnr) && count($staffParentEnr)>=1,'admin enrolls student into online tutoring class');
+    $staffOnlHomeId=requestOk('/api/academic/scheduling/operations-sessions','POST',[
+        'lopId'=>$onlineTutorClass['id'],'ngay'=>$staffOnlHomeDate,'gioBatDau'=>'18:00','gioKetThuc'=>'20:00',
+        'userId'=>$intakeTeacher2['userId'],'troGiangIds'=>[],'isOnline'=>false,'coSoId'=>null,'phongHoc'=>null,'repeatCount'=>1
+    ],$staffToken,201)['ids'][0];
+    $parentPortalAfterHome=requestOk('/api/people/parents/portal','GET',null,$parentToken);
+    $parentHomeSched=array_values(array_filter($parentPortalAfterHome['schedules'][(string)$studentId]??[],fn($s)=>(int)$s['buoiHocId']===$staffOnlHomeId))[0]??null;
+    check($parentHomeSched!==null && str_contains($parentHomeSched['room'],'Offline') && str_contains($parentHomeSched['room'],'Tại nhà học viên') && !str_starts_with($parentHomeSched['room'],'Online'),
+        'Parent portal displays Offline · Tại nhà học viên for offline home session on an online class');
+
+    // 6c. Teacher session log endpoint rejects grading/rating an absent student over HTTP (400).
+    $logDetail=requestOk('/api/academic/attendance/sessions/'.$origForMakeup,'GET',null,$intakeTeacher2Token);
+    $absentLogStudents=array_map(fn($hv)=>[
+        'hocVienId'=>(int)$hv['hocVienId'],'trangThaiDiemDanh'=>'vang_khong_phep','mucTiepThu'=>4,'thaiDo'=>'tot'
+    ],$logDetail['hocViens']);
+    check(http('/api/academic/attendance/sessions/'.$origForMakeup.'/log','PUT',[
+        'revision'=>$logDetail['revision'],'chuDe'=>'Kiểm tra chặn chấm HV vắng','hocViens'=>$absentLogStudents
+    ],$intakeTeacher2Token)[0]===400,'PUT session log rejects comprehension/attitude evaluation for absent student');
+
+    // 7. UI/UX Audit Regression & Priority-2 Enhancements Suite:
+    // 7a. UX-01: Admin cannot approve class leave if session already completed or has check-in/session logs (409).
+    $lateClassLeave1=Store::insert('yeu_cau_nghi_lop',['buoi_hoc_id'=>$sessionId,'nguoi_gui_id'=>$staff,'ly_do'=>'Đơn nghỉ cả lớp trên buổi đã dạy']);
+    [$ux01St1,$ux01Body1]=http('/api/academic/leave-requests/classes/'.$lateClassLeave1.'/decision','POST',['trangThai'=>'da_duyet'],$token);
+    check($ux01St1===409 && ($ux01Body1['code']??'')==='SESSION_NOT_UPCOMING','UX-01 blocks approving class leave on completed session');
+    check(Store::one('SELECT trang_thai FROM buoi_hoc WHERE id=?',[$sessionId])['trang_thai']==='da_day','UX-01 preserves completed session status after rejected approval');
+    $lateClassLeave2=Store::insert('yeu_cau_nghi_lop',['buoi_hoc_id'=>$origForMakeup,'nguoi_gui_id'=>$staff,'ly_do'=>'Đơn nghỉ cả lớp trên buổi đã check-in']);
+    [$ux01St2,$ux01Body2]=http('/api/academic/leave-requests/classes/'.$lateClassLeave2.'/decision','POST',['trangThai'=>'da_duyet'],$token);
+    check($ux01St2===409 && in_array($ux01Body2['code']??'',['SESSION_NOT_UPCOMING','SESSION_HAS_ATTENDANCE'],true),'UX-01 blocks approving class leave on checked-in session');
+    check(Store::one('SELECT trang_thai FROM buoi_hoc WHERE id=?',[$origForMakeup])['trang_thai']!=='huy','UX-01 keeps checked-in session active');
+
+    // 7b. UX-03 & UX-04: Multiline [Đổi lịch] approves cleanly; identical date/time reschedule rejected at submit (400) & approve (409).
+    $ux03Date=(new DateTimeImmutable($staffOnlHomeDate))->modify('+7 days')->format('Y-m-d');
+    $ux03NewDate=(new DateTimeImmutable($ux03Date))->modify('+1 day')->format('Y-m-d');
+    $ux03Session=requestOk('/api/academic/scheduling/operations-sessions','POST',[
+        'lopId'=>$onlineTutorClass['id'],'ngay'=>$ux03Date,'gioBatDau'=>'18:00','gioKetThuc'=>'20:00',
+        'userId'=>$intakeTeacher2['userId'],'troGiangIds'=>[],'isOnline'=>true,'coSoId'=>null,'phongHoc'=>null,'repeatCount'=>1
+    ],$staffToken,201)['ids'][0];
+    check(http('/api/academic/attendance/requests','POST',[
+        'loai'=>'doi_lich','buoiHocId'=>$ux03Session,'lyDo'=>'Thử đổi về đúng lịch cũ',
+        'ngayMoi'=>$ux03Date,'gioBatDau'=>'18:00','gioKetThuc'=>'20:00'
+    ],$intakeTeacher2Token)[0]===400,'UX-04 rejects submitting reschedule with identical date and time');
+    $sameApproveLeave=Store::insert('don_xin_nghi',[
+        'buoi_hoc_id'=>$ux03Session,'doi_tuong'=>'day_chinh','nguoi_gui_id'=>$intakeTeacher2['userId'],
+        'ly_do'=>'[Đổi lịch] Trùng lịch cũ · Đề xuất '.$ux03Date.' 18:00:00–20:00:00'
+    ]);
+    check(http('/api/academic/leave-requests/personal/'.$sameApproveLeave.'/decide','POST',['trangThai'=>'da_duyet'],$staffToken)[0]===409,
+        'UX-04 blocks approving reschedule whose target matches current session schedule');
+    requestOk('/api/academic/leave-requests/personal/'.$sameApproveLeave.'/decide','POST',['trangThai'=>'tu_choi','lyDoTuChoi'=>'Trùng lịch cũ'],$staffToken);
+    $multilineReq=requestOk('/api/academic/attendance/requests','POST',[
+        'loai'=>'doi_lich','buoiHocId'=>$ux03Session,'lyDo'=>"Bận họp chuyên môn\nXin dời sang ngày hôm sau\nCảm ơn giáo vụ",
+        'ngayMoi'=>$ux03NewDate,'gioBatDau'=>'15:00','gioKetThuc'=>'17:00'
+    ],$intakeTeacher2Token,201);
+    $personalAfterMulti=requestOk('/api/academic/leave-requests/personal','GET',null,$staffToken);
+    $multiRow=array_column($personalAfterMulti,null,'id')[$multilineReq['id']]??null;
+    check($multiRow!==null && ($multiRow['lichDeXuat']['ngay']??'')===$ux03NewDate,'UX-03 parses proposed schedule from multiline reschedule reason');
+    requestOk('/api/academic/leave-requests/personal/'.$multilineReq['id'].'/decide','POST',['trangThai'=>'da_duyet'],$staffToken);
+    $ux03After=Store::one('SELECT ngay,gio_bat_dau,gio_ket_thuc FROM buoi_hoc WHERE id=?',[$ux03Session]);
+    check($ux03After['ngay']===$ux03NewDate && $ux03After['gio_bat_dau']==='15:00:00','UX-03 approves multiline reschedule and updates buoi_hoc');
+
+    // 7c. UX-02 & Priority-2 #1: 55 future sessions do not truncate near-term calendar or earliest leaveEligibleSessions; learningNotes expose numeric scores.
+    $bulkStart=(new DateTimeImmutable('tomorrow',new DateTimeZone('Asia/Ho_Chi_Minh')))->format('Y-m-d');
+    $bulkEarliestId=null;
+    for($i=0;$i<55;$i++){
+        $d=(new DateTimeImmutable($bulkStart))->modify("+$i days")->format('Y-m-d');
+        $bid=Store::insert('buoi_hoc',['lop_id'=>$onlineTutorClass['id'],'ngay'=>$d,'gio_bat_dau'=>'09:00:00','gio_ket_thuc'=>'10:30:00','loai'=>'thuong','trang_thai'=>'du_kien']);
+        if($i===0) $bulkEarliestId=$bid;
+    }
+    $portalMany=requestOk('/api/people/parents/portal','GET',null,$parentToken);
+    $childSchedulesMany=$portalMany['schedules'][(string)$studentId]??[];
+    $childEligibleMany=$portalMany['leaveEligibleSessions'][(string)$studentId]??[];
+    check(isset($portalMany['scheduleRange']['tuNgay'],$portalMany['scheduleRange']['denNgay']),'UX-02 portal returns explicit scheduleRange window');
+    check(in_array($bulkEarliestId,array_column($childSchedulesMany,'buoiHocId'),true),'UX-02 near-term session is not truncated when student has >50 future sessions');
+    check(count($childEligibleMany)>=55 && in_array($bulkEarliestId,array_column($childEligibleMany,'buoiHocId'),true),'UX-02 leaveEligibleSessions preserves earliest upcoming sessions');
+    $farFrom=(new DateTimeImmutable($bulkStart))->modify('+40 days')->format('Y-m-d');
+    $farTo=(new DateTimeImmutable($bulkStart))->modify('+54 days')->format('Y-m-d');
+    $portalCustomRange=requestOk('/api/people/parents/portal?tuNgay='.$farFrom.'&denNgay='.$farTo,'GET',null,$parentToken);
+    check(count($portalCustomRange['schedules'][(string)$studentId]??[])>=10,'UX-02 portal supports explicit tuNgay/denNgay window query');
+    // Save a graded session log on $staffOnlHomeId (referencing homework from earlier session $homeOnOnlineId) and verify numeric fields for progress chart (Priority-2 #1).
+    $prevHwId=Store::insert('bai_tap',['buoi_hoc_id'=>$homeOnOnlineId,'tieu_de'=>'Bài tập hàm số','nguoi_tao_id'=>$intakeTeacher2['userId']]);
+    requestOk('/api/academic/attendance/sessions/'.$staffOnlHomeId.'/checkin','POST',[],$intakeTeacher2Token);
+    $chartDetail=requestOk('/api/academic/attendance/sessions/'.$staffOnlHomeId,'GET',null,$intakeTeacher2Token);
+    requestOk('/api/academic/attendance/sessions/'.$staffOnlHomeId.'/log','PUT',[
+        'revision'=>$chartDetail['revision'],'chuDe'=>'Ôn tập hàm số','noiDung'=>'Làm 10 bài tập cơ bản','baiTapChamId'=>$prevHwId,
+        'hocViens'=>[['hocVienId'=>$studentId,'trangThaiDiemDanh'=>'co_mat','diemBaiTapGiay'=>8.5,'mucTiepThu'=>4,'thaiDo'=>'tot','nhanXetBuoiHoc'=>'Tiến bộ rõ rệt']]
+    ],$intakeTeacher2Token);
+    $portalChart=requestOk('/api/people/parents/portal','GET',null,$parentToken);
+    $chartNote=array_values(array_filter($portalChart['learningNotes'][(string)$studentId]??[],fn($n)=>(int)$n['buoiHocId']===$staffOnlHomeId))[0]??null;
+    check($chartNote!==null && (float)$chartNote['diemSo']===8.5 && (int)$chartNote['mucTiepThuSo']===4,'Priority-2 #1 learningNotes exposes numeric diemSo and mucTiepThuSo for progress chart');
+
+    // 7d. UX-09: Parent search supports PH-<id> code format.
+    $phCodeSearch=requestOk('/api/people/parents?q='.urlencode('  ph-'.$parent.'  '),'GET',null,$staffToken);
+    check(in_array((int)$parent,array_map('intval',array_column($phCodeSearch,'userId')),true),'UX-09 parent search matches PH-<id> case-insensitively');
+
+    // 7e. UX-14: Duplicate course/subject/campus codes return specific 409 error codes.
+    [$dupCourseSt,$dupCourseBody]=http($catalog.'/courses','POST',[
+        'ma'=>$activeCourse['ma'],'ten'=>'Khóa trùng mã','hocPhi'=>1500000,'isActive'=>true
+    ],$token);
+    check($dupCourseSt===409 && ($dupCourseBody['code']??'')==='COURSE_CODE_EXISTS' && str_contains($dupCourseBody['message']??'',$activeCourse['ma']),
+        'UX-14 duplicate course code returns 409 COURSE_CODE_EXISTS with explicit message');
+    $subjUnique='SUB-UX14-'.$suffix;
+    requestOk($catalog.'/subjects','POST',['ma'=>$subjUnique,'ten'=>'Môn kiểm thử UX14'],$token,201);
+    [$dupSubjSt,$dupSubjBody]=http($catalog.'/subjects','POST',['ma'=>$subjUnique,'ten'=>'Môn trùng mã UX14'],$token);
+    check($dupSubjSt===409 && ($dupSubjBody['code']??'')==='SUBJECT_CODE_EXISTS','UX-14 duplicate subject code returns 409 SUBJECT_CODE_EXISTS');
+
+    // 7f. UX-15 & Priority-2 #6: Sunday formats as CN (not T8) and Admin controls teacher public visibility on Landing Page.
+    Store::execute('INSERT INTO nhan_su_lich_ranh(nhan_su_id,thu,gio_bat_dau,gio_ket_thuc) VALUES(?,8,?,?)',[$intakeTeacher2['id'],'10:30:00','12:30:00']);
+    $staffListUx15=requestOk('/api/administration/staff','GET',null,$token);
+    $t2Row=array_values(array_filter($staffListUx15,fn($r)=>(int)$r['userId']===(int)$intakeTeacher2['userId']))[0]??null;
+    check($t2Row!==null && str_contains((string)($t2Row['lichRanh']??''),'CN 10:30') && !str_contains((string)($t2Row['lichRanh']??''),'T8 '),
+        'UX-15 formats Sunday availability as CN instead of T8');
+    check(http('/api/administration/staff/'.$intakeTeacher2['userId'].'/public-visibility','PUT',['hienThiCongKhai'=>false],$staffToken)[0]===403,
+        'Priority-2 #6 only Admin can toggle public teacher visibility');
+    requestOk('/api/administration/staff/'.$intakeTeacher2['userId'].'/public-visibility','PUT',['hienThiCongKhai'=>false],$token);
+    $landingHidden=requestOk('/api/people/parents/public/landing','GET');
+    check(!in_array((int)$intakeTeacher2['id'],array_map('intval',array_column($landingHidden['teachers']??[],'id')),true),
+        'Priority-2 #6 hiding a teacher removes them from public landing page');
+    requestOk('/api/administration/staff/'.$intakeTeacher2['userId'].'/public-visibility','PUT',['hienThiCongKhai'=>true],$token);
+    $landingVisible=requestOk('/api/people/parents/public/landing','GET');
+    check(in_array((int)$intakeTeacher2['id'],array_map('intval',array_column($landingVisible['teachers']??[],'id')),true),
+        'Priority-2 #6 restoring teacher visibility returns them to public landing page');
+
+    // 7g. Priority-2 #2: Admissions candidates include 0-100 Matching Score, tier, reasons, and workload sorted DESC.
+    $scoreReq=requestOk($admissions.'/requests','POST',[
+        'hocVienId'=>$studentId,'monHocId'=>1,'capLopId'=>9,'khuVucId'=>1,'loaiLopMongMuon'=>'kem_1_1','hinhThuc'=>'ca_hai',
+        'donViNganSach'=>'theo_khoa','nguon'=>'truc_tiep',
+        'lichYeuCau'=>[['thu'=>8,'gioBatDau'=>'10:30','gioKetThuc'=>'12:00']]
+    ],$staffToken,201);
+    $scoredCandidates=requestOk($admissions.'/requests/'.$scoreReq['id'].'/candidates','GET',null,$staffToken);
+    check(count($scoredCandidates)>=1 && isset($scoredCandidates[0]['diemPhuHop'],$scoredCandidates[0]['nhanPhuHop'],$scoredCandidates[0]['lyDoPhuHop'],$scoredCandidates[0]['soCaSapToi']),
+        'Priority-2 #2 admissions candidates include matching score, tier, reasons, and workload');
+    check((int)$scoredCandidates[0]['diemPhuHop']>=40 && (int)$scoredCandidates[0]['diemPhuHop']<=100,'Priority-2 #2 matching score stays within 40-100 for eligible candidates');
+    for($k=1;$k<count($scoredCandidates);$k++){
+        check((int)$scoredCandidates[$k-1]['diemPhuHop']>=(int)$scoredCandidates[$k]['diemPhuHop'],'Priority-2 #2 admissions candidates are sorted by diemPhuHop descending');
+    }
+
+    // 7h. Priority-2 #3 & #7: Landing courses expose monHocIds/monHocTens; Admin configures hotline_trung_tam & email_trung_tam.
+    $landingCourseRow=array_values(array_filter($landingVisible['courses']??[],fn($c)=>(int)$c['id']===(int)$activeCourse['id']))[0]??null;
+    check($landingCourseRow!==null && is_array($landingCourseRow['monHocIds']??null) && in_array(1,array_map('intval',$landingCourseRow['monHocIds']),true),
+        'Priority-2 #3 public landing courses include linked monHocIds for subject filtering');
+    check(http($catalog.'/settings/email_trung_tam','PUT',['giaTri'=>'khong-phai-email'],$token)[0]===400,
+        'Priority-2 #7 rejects invalid center email format');
+    requestOk($catalog.'/settings/hotline_trung_tam','PUT',['giaTri'=>'1900 6868'],$token);
+    requestOk($catalog.'/settings/email_trung_tam','PUT',['giaTri'=>'tuvan@educenter.vn'],$token);
+    $landingContact=requestOk('/api/people/parents/public/landing','GET');
+    check(($landingContact['centerContact']['hotline']??'')==='1900 6868' && ($landingContact['centerContact']['email']??'')==='tuvan@educenter.vn',
+        'Priority-2 #7 public landing exposes configured center hotline and email');
 
     echo "PASS: $assertions administration HTTP/MySQL assertions.\n";
 } catch(\Throwable $error) { fwrite(STDERR,$error->getMessage()."\n");$failed=true; }

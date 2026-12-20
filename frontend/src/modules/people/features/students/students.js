@@ -18,9 +18,15 @@
       else registerCourse(Number(button.dataset.id));
     }));
   }
-  StaffUI.register('staff-students', 'Học viên & Đăng ký khóa', () => Admin.api('/api/people/students'), rows => {
+  StaffUI.register('staff-students', 'Học viên & Đăng ký khóa', () => {
+    const q = StaffUI.getSearch('stuBody');
+    return Admin.api('/api/people/students' + (q ? '?' + Admin.query({ q }) : ''));
+  }, rows => {
     render(rows);
-    StaffUI.search('stuBody', async q => render(await Admin.api('/api/people/students?'+Admin.query({q}))));
+    StaffUI.search('stuBody', async q => render(await Admin.api('/api/people/students' + (q ? '?' + Admin.query({ q }) : ''))), {
+      columns: 5,
+      placeholder: 'Nhập mã HV, họ tên học viên hoặc phụ huynh',
+    });
     document.querySelector('#staff-students [data-act="open-student-form"]').hidden = !StaffUI.can('QuanLyLopHoc','add');
   });
   Admin.actions({ 'open-student-form': () => window.openStudentForm() });

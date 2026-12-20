@@ -9,7 +9,7 @@ final class ParentsController extends \App\Shared\ApiController
     public function update($id) { return $this->respond(fn()=>ParentsService::update((int)$id,$this->input())); }
     public function publicLanding() { return $this->respond(fn()=>ParentsService::publicLanding()); }
     public function createPublicConsultation() { return $this->respond(fn()=>ParentsService::createPublicConsultation($this->input()),201); }
-    public function portal() { return $this->respond(fn()=>ParentsService::portal()); }
+    public function portal() { return $this->respond(fn()=>ParentsService::portal($this->request->getGet())); }
     public function paymentQr($id) { return $this->respond(fn()=>\App\Modules\Finance\Features\Tuition\TuitionService::paymentQr((int)$id,ParentsService::parentUser())); }
     public function checkout($id) { return $this->respond(function() use ($id) {
         $actor = ParentsService::parentUser();

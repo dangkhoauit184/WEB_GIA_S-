@@ -42,6 +42,14 @@ final class AdminSchedule
             $class=Store::one('SELECT * FROM lop_hoc WHERE id=? AND deleted_at IS NULL FOR UPDATE',[$data['lopId']]);
             if(!$class) throw new ApiException(404,'Không tìm thấy lớp học.');
             if(!$campusProvided && !$data['isOnline']) $data['coSoId']=$class['co_so_id'];
+            if(!$data['isOnline'] && $campusProvided && $data['coSoId']===null) {
+                if(isset($data['phongHoc']) && trim($data['phongHoc'])!=='' && mb_strtolower(trim($data['phongHoc']))!=='tại nhà học viên') {
+                    throw new ApiException(400,'Buổi học tại nhà học viên không chọn phòng học thuộc cơ sở.');
+                }
+                $data['phongHoc']='Tại nhà học viên';
+            } elseif(!$data['isOnline'] && $data['coSoId']!==null && isset($data['phongHoc']) && mb_strtolower(trim($data['phongHoc']))==='tại nhà học viên') {
+                $data['phongHoc']=null;
+            }
             if(!in_array($class['trang_thai'],['sap_bat_dau','dang_hoc','tam_dung'],true)) throw new ApiException(409,'Lớp đã kết thúc hoặc hủy.');
             if($actor['role']==='GIAO_VU' && $actor['coSoId'] && $data['coSoId'] && (int)$data['coSoId']!==(int)$actor['coSoId']) throw new ApiException(403,'Cơ sở nằm ngoài phạm vi phụ trách.');
             $mainPerson=null;
@@ -77,12 +85,15 @@ final class AdminSchedule
             if($id && (!$before || (int)$before['lop_id']!==$data['lopId'])) throw new ApiException(400,'Giữ lớp gốc khi chỉnh sửa ca.');
             if($before && in_array($before['trang_thai'],['da_day','huy','doi'],true)) throw new ApiException(409,'Buổi đã hoàn tất/hủy/dời cần xử lý theo nghiệp vụ tương ứng.');
             if($id && Store::one("SELECT id FROM phan_cong_buoi_hoc WHERE buoi_hoc_id=? AND (checkin_luc IS NOT NULL OR bang_cong_id IS NOT NULL) LIMIT 1",[$id])) throw new ApiException(409,'Ca đã check-in hoặc chốt công, cần dùng điều chỉnh công.');
+            $explicitNoCampus=$data['isOnline'] || ($campusProvided && $data['coSoId']===null);
+            $targetRoom=$data['isOnline'] ? 'Online' : $data['phongHoc'];
             $ids=[];
             for($offset=0;$offset<$data['repeatCount'];$offset++) {
                 $date=(new \DateTimeImmutable($data['ngay']))->modify('+'.($offset*7).' days')->format('Y-m-d');
                 $values=['lop_id'=>$data['lopId'],'ngay'=>$date,'gio_bat_dau'=>$data['gioBatDau'],
-                    'gio_ket_thuc'=>$data['gioKetThuc'],'co_so_id'=>$data['isOnline']?null:$data['coSoId'],
-                    'phong_hoc'=>$data['isOnline']?'Online':$data['phongHoc'],'chu_de_bai_hoc'=>$data['chuDeBaiHoc'],
+                    'gio_ket_thuc'=>$data['gioKetThuc'],'co_so_id'=>$explicitNoCampus?null:$data['coSoId'],
+                    'phong_hoc'=>($id===null && $explicitNoCampus && $class['co_so_id']!==null)?null:$targetRoom,
+                    'chu_de_bai_hoc'=>$data['chuDeBaiHoc'],
                     'loai'=>$data['loai'],'buoi_goc_id'=>$data['buoiGocId'],'pham_vi_bu'=>$data['phamViBu']];
                 if($id) {
                     Store::execute("UPDATE phan_cong_buoi_hoc SET trang_thai='da_go' WHERE buoi_hoc_id=? AND trang_thai<>'da_go'",[$id]);
@@ -90,6 +101,9 @@ final class AdminSchedule
                     $sessionId=$id;
                 } else {
                     $sessionId=Store::insert('buoi_hoc',$values);
+                    if($explicitNoCampus && $class['co_so_id']!==null) {
+                        Store::execute('UPDATE buoi_hoc SET co_so_id=NULL,phong_hoc=? WHERE id=?',[$targetRoom,$sessionId]);
+                    }
                 }
                 $oldTargets=Store::rows('SELECT hoc_vien_id FROM hoc_bu_hoc_vien WHERE buoi_bu_id=?',[$sessionId]);
                 $oldIds=array_column($oldTargets,'hoc_vien_id'); $newIds=$data['hocVienIds']; sort($oldIds); sort($newIds);

@@ -342,12 +342,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const hoTen = document.getElementById('regFullname').value.trim();
       const sdt = document.getElementById('regPhone').value.trim();
+      const emailEl = document.getElementById('regEmail');
+      const email = emailEl ? emailEl.value.trim() : '';
       const username = document.getElementById('regUsername').value.trim();
       const password = document.getElementById('regPassword').value;
       const confirmPassword = document.getElementById('regConfirmPassword').value;
 
-      if (!hoTen || !sdt || !username || !password || !confirmPassword) {
+      if (!hoTen || !sdt || !email || !username || !password || !confirmPassword) {
         setModalAlert(registerAlert, 'Vui lòng điền đầy đủ các trường thông tin bắt buộc.');
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        setModalAlert(registerAlert, 'Vui lòng nhập địa chỉ Email hợp lệ để khôi phục mật khẩu khi cần.');
         return;
       }
       if (password.length < 6) {
@@ -368,6 +374,7 @@ document.addEventListener('DOMContentLoaded', () => {
         await HttpService.post('/auth/register', {
           hoTen,
           sdt,
+          email,
           username,
           password,
           confirmPassword

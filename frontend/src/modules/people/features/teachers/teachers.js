@@ -40,7 +40,6 @@
       doi_lich: "Yêu cầu đổi lịch",
       nghi_day: "Nghỉ cả lớp",
       dieu_chinh_cong: "Yêu cầu chỉnh công",
-      xin_lop: "Xin nhận lớp",
     },
     text: {
       roleName: "Giáo viên",

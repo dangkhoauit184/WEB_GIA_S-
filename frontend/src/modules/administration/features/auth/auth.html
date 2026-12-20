@@ -230,6 +230,8 @@
       padding: 28px 32px;
       width: 100%;
       max-width: 440px;
+      max-height: calc(100vh - 32px);
+      overflow-y: auto;
       box-shadow: var(--sh-modal, 0 20px 25px -5px rgba(0,0,0,0.2));
     }
   </style>
@@ -294,6 +296,7 @@
           </button>
         </div>
         <p id="googleStatusNote" class="google-status-note" aria-live="polite" hidden></p>
+        <p class="google-status-note">Dành cho tài khoản đã đăng ký email trong hệ thống. Phụ huynh mới vui lòng tạo tài khoản bên dưới trước.</p>
       </div>
 
       <div style="text-align: center;">
@@ -365,6 +368,10 @@
         <div class="form-group">
           <label for="regPhone">Số điện thoại liên hệ</label>
           <input type="tel" id="regPhone" placeholder="0901234567" required>
+        </div>
+        <div class="form-group">
+          <label for="regEmail">Email liên hệ (nhận mã OTP &amp; đăng nhập Google)</label>
+          <input type="email" id="regEmail" placeholder="ví dụ: phuhuynh@gmail.com" required>
         </div>
         <div class="form-group">
           <label for="regUsername">Tên đăng nhập mong muốn</label>
