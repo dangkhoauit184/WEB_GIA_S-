@@ -378,26 +378,26 @@ Ngày 18/11/2026 bổ sung và đồng bộ menu hồ sơ, sửa thông tin cá 
 | FE | Đủ 6 cổng kết nối API PHP/MySQL thật: Admin, Giáo vụ, Phụ huynh, Giáo viên, Gia sư, Trợ giảng; màn hình `Báo cáo & Xuất dữ liệu` cho Admin; dùng chung `AccountUI` cho hồ sơ/lịch rảnh; giao diện gốc ở docs/demo/index.html | Kiểm thử nghiệm thu trình duyệt và responsive cuối kỳ |
 | Báo cáo/nộp bài | Dashboard Admin, 3 báo cáo chi tiết (Chuyên cần, Doanh thu khóa học & cơ sở, Hiệu suất lớp) kèm xuất CSV (UTF-8 BOM) và Excel `.xlsx` (`openspout/openspout`) chống formula injection, in phiếu công/lương và lịch đang lọc | Kịch bản trình diễn cuối kỳ |
 
-**Bản kiểm chứng ngày 20/12/2026**
+**Bản kiểm chứng ngày 20/12/2026 (đợt sửa UI/UX & hoàn thiện Ưu tiên 2)**
 
-Hai commit trên `develop` gồm `580778e` (33 file TV1/TV2) và `47b956a` (5 file sửa bổ sung và kiểm thử). Mốc này phản ánh bản local. Cần đối chiếu riêng commit chạy trên Railway.
+Tiếp nối các commit nền `580778e` (33 file TV1/TV2), `47b956a` (5 file sửa bổ sung) và `afba8ba` (đồng bộ tài liệu) trên nhánh `develop`, đợt cập nhật này đã khắc phục toàn bộ 16 vấn đề UI/UX (`UX-01`–`UX-16`) và hoàn thiện 9 hạng mục Ưu tiên 2 mà không cần migration phá vỡ schema `008_security_perf`. Mốc này phản ánh bản local; cần đối chiếu riêng sau khi push/deploy lên Railway.
 
-| Luồng | Hành vi cần giữ |
+| Luồng | Hành vi cần giữ & đã bổ sung |
 | --- | --- |
-| Tài khoản | Phụ huynh đăng ký bằng email thật. Google Sign-In xác minh danh tính ở server. Người dùng tự đổi hoặc đặt lại mật khẩu không được dùng lại mật khẩu hiện tại. |
-| Xếp lịch | Địa điểm lấy theo từng buổi. Ca tại nhà không gắn phòng cơ sở. Khi chuyển từ cơ sở về nhà, xóa cả hai lựa chọn. |
-| Duyệt đổi lịch | Giáo vụ đối chiếu hai khung giờ. API từ chối thời điểm đã qua và ca trùng cùng lớp bằng HTTP 409. |
-| Chấm công | Cảnh báo khi check-in sớm cùng ngày hoặc từ giờ kết thúc trở đi. Vẫn lấy giờ server và chỉ tính phần giao với lịch. Kỳ đã khóa xử lý theo trạng thái ca. |
-| Sổ buổi học | Hai trạng thái vắng đều khóa điểm, nhận xét bài tập, mức tiếp thu và thái độ. Vẫn cho ghi nhận xét buổi học. |
+| Tài khoản & Công khai | Phụ huynh đăng ký bằng email thật; Google Sign-In xác minh ở server; không tái sử dụng mật khẩu hiện tại. Admin duyệt ẩn/hiện giáo viên công khai trên trang chủ (`PUT /api/administration/staff/{id}/public-visibility`, lưu qua `cau_hinh.public_hidden_teacher_ids`). |
+| Trang chủ & Cấu hình | Bộ lọc khóa học theo môn học thật (`Tất cả` + từng môn theo liên kết `lop_hoc`/tên khóa, giữ carousel + trạng thái trống), sửa vạch nhấn `.l-sec-head > div:first-child::before`, và cấu hình hotline/email trung tâm (`hotline_trung_tam`, `email_trung_tam`) hiển thị tại khu vực liên hệ & footer. |
+| Nghỉ cả lớp & Đổi lịch | Chặn duyệt nghỉ cả lớp (`409 SESSION_NOT_UPCOMING` / `SESSION_HAS_ATTENDANCE` / `SESSION_HAS_LOG`) khi buổi đã diễn ra, đã check-in hoặc có sổ buổi học (`UX-01`). Hỗ trợ lý do đổi lịch nhiều dòng (`UX-03`), chặn đổi lịch trùng ngày/giờ cũ (`UX-04`), tự đồng bộ giờ gốc khi đổi ca (`UX-05`), phân biệt nhãn duyệt Đổi giờ / Báo bận Trợ giảng (`UX-06`) và giữ nháp lý do khi đổi loại đơn (`UX-11`). |
+| Lịch & Tiến trình Phụ huynh | Tải lịch theo cửa sổ ngày `tuNgay`/`denNgay` không cắt mất lịch gần nhất khi có >50 buổi tương lai + danh sách `leaveEligibleSessions` riêng (`UX-02`), khóa nút gửi khi 0 buổi đủ điều kiện (`UX-13`), biểu đồ tiến trình học tập SVG (điểm + mức tiếp thu + phân bố chuyên cần) và tự động cập nhật trạng thái thanh toán QR (SePay/payOS/đối soát thủ công, nhận biết trạng thái tab hiển thị). |
+| Tuyển sinh & Vận hành | Gợi ý ghép người dạy theo điểm phù hợp 0–100 (`diemPhuHop`, `nhanPhuHop`, `lyDoPhuHop`, `soCaSapToi`). Hỗ trợ tìm mã `PH-<id>` (`UX-09`), giữ bộ lọc sau khi sửa (`UX-10`), xóa dòng cũ khi tìm kiếm lỗi (`UX-07`), hộp thoại chốt công cá nhân nêu rõ nhân sự/số giờ/tiền (`UX-08`), mở form lịch rảnh không báo trùng sớm (`UX-12`), mã lỗi `409` cụ thể khi trùng mã khóa/môn/cơ sở (`UX-14`), tìm kiếm bỏ dấu tiếng Việt & hiển thị `CN` thay `T8` (`UX-15`), cố định cột thao tác trên mobile `375×812` (`UX-16`). |
+| Sổ buổi học & Worker | Hai trạng thái vắng đều khóa điểm, nhận xét bài tập, mức tiếp thu và thái độ. Worker email hỗ trợ bật tùy chọn vòng nền ngay trong container Railway qua biến `EMAIL_WORKER_ENABLED=true` và `EMAIL_WORKER_INTERVAL`. |
 
 | Phạm vi | Kết quả đã chạy trên môi trường cô lập |
 | --- | --- |
-| Cấu trúc và cú pháp | 3/3 hash, 6 module, 22 feature, 256 file PHP và 38 file JavaScript đạt |
-| PHP | 149 core + 896 tích hợp HTTP/MySQL + 470 quản trị = **1.515 kiểm tra đạt** |
-| SQL | 11 integrity + 8 regressions + 20 attributes + 12 workflows + 27 business_rules + 20 operations_ready = **98 tình huống đạt** |
+| Cấu trúc và cú pháp | 3/3 hash, 6 module, 22 feature, 256 file PHP và 38 file JavaScript + inline script `index.html` đạt |
+| PHP | 149 core + 896 tích hợp HTTP/MySQL + 518 quản trị = **1.563 kiểm tra đạt** |
+| SQL | 11 integrity + 8 regressions + 20 attributes + 12 workflows + 27 business_rules + 20 operations_ready = **98 tình huống đạt**, `database/checks.sql` 0 vi phạm, `sp_demo_educenter` đạt |
 | Vòng đời DB | Cài mới 008, nâng 003/004 lên 008, chạy lại migration, kiểm tra demo và khôi phục bản sao đạt |
-| Edge | 56 lượt điều hướng gồm lối tắt. Admin 18, Giáo vụ 15, Giáo viên 6, Gia sư 6, Trợ giảng 6, Phụ huynh 5. Kiểm tra bố cục ở 375 × 812 sau khi mở mục trên desktop. |
-| Kiểm tra riêng | 10 trường hợp cảnh báo check-in, sự kiện input trên mẫu điểm danh, hộp thoại duyệt lịch với phản hồi mô phỏng |
+| Trình duyệt E2E | Kiểm thử trực tiếp trên stack cô lập (`127.0.0.1:5056`) qua Landing, Admin, Giáo vụ, Giáo viên, Phụ huynh ở cả Desktop (`1440×900`) và Mobile (`375×812`): đạt 6/6 nhóm kiểm thử, **0 lỗi JS console** |
 
 **Giới hạn nghiệm thu.** Lượt duyệt menu chưa bao phủ mọi thao tác ghi dữ liệu. SePay và payOS được thử bằng dữ liệu mô phỏng. Chưa xác nhận giao dịch ngân hàng thật, SMTP và lịch worker production hoặc đăng nhập Google bằng tài khoản thật trong lượt này.
 
@@ -439,17 +439,18 @@ BE luôn kiểm tra tài khoản, quyền, scope và chuyển trạng thái; kh�
 Checklist thao tác dành cho đồng đội nằm ở [mục 8.3 của hướng dẫn sử dụng](huong-dan-cai-dat-va-su-dung.md#phoi-hop-nhom).
 
 <a id="cai-thien-backlog"></a>
-### 10.2. Danh sách hạng mục cải thiện ghi nhận (chưa triển khai)
+### 10.2. Danh sách hạng mục cải thiện đã hoàn thiện (Ưu tiên 2 — ngày 20/12/2026)
 
-Các mục dưới đây được chủ đồ án ghi nhận để tổng hợp khi rà soát cải thiện đồ án; **chưa phải quyết định triển khai ngay**, chỉ thực hiện khi chủ đồ án yêu cầu cụ thể:
+Toàn bộ các hạng mục cải thiện sản phẩm đã được triển khai tương thích ngược trên schema `008_security_perf` (không cần migration mới):
 
-- **Lọc khóa học theo môn học trên trang chủ công khai (`frontend/index.html` + BE/Admin):**
-  - Mục tiêu: biến dãy nút môn học trong khu vực *Khóa học & Môn học đang mở* thành bộ lọc thật (thêm nút `Tất cả` mặc định, bấm từng môn chỉ hiện khóa thuộc môn đó, giữ nguyên trượt ngang, reset vị trí trượt và cập nhật nút trái/phải, đủ trạng thái trống/tải/lỗi, hỗ trợ bàn phím và điện thoại, không đổi nghiệp vụ học phí/đăng ký).
-  - Thực trạng đã kiểm tra ngày 21/11/2026: bảng `khoa_hoc` (schema `005`) hiện chưa có cột `mon_hoc_id` và form Thêm/Sửa khóa học của Admin (`frontend/src/modules/administration/features/catalog/catalog.js`) chưa có ô chọn môn; quan hệ hiện tại đi gián tiếp qua `lop_hoc.mon_hoc_id` nên khóa chưa mở lớp sẽ có môn `NULL`.
-  - Phương án lựa chọn khi làm: (1) *Khuyến nghị:* bổ sung cột `khoa_hoc.mon_hoc_id` (nullable FK → `mon_hoc.id`) qua migration nhỏ + thêm ô chọn môn trong form Admin + hỗ trợ lọc ở API công khai; (2) giữ nguyên DB, lọc ở BE theo `lop_hoc.mon_hoc_id` (khóa chưa mở lớp chỉ hiện ở `Tất cả`); (3) lọc chuỗi theo tên khóa (dễ lệch nếu đặt tên không trùng tên môn).
-- **Sửa nét trang trí thừa ở tiêu đề có nút trượt trên trang chủ (`frontend/index.html`):** selector `.l-sec-head > div::before` đang áp dụng luôn lên khối nút `.l-carousel-controls`, tạo 1 vạch xanh ngắn thừa bên cạnh cặp nút `<` `>` (đổi sang `.l-sec-head > div:first-child::before`).
-- **Cờ duyệt hiển thị công khai hồ sơ giảng dạy (`nhan_su_chuyen_mon`):** cân nhắc thêm cờ chọn lọc (ví dụ `is_public`) để Admin quyết định ai được đưa lên website công khai thay vì mặc định lấy mọi nhân sự `trang_thai = 'hoat_dong'`.
-- **Cấu hình liên hệ/hotline chung của trung tâm (`cau_hinh`):** hiện trang chủ lấy liên hệ theo từng cơ sở `co_so`; có thể bổ sung khóa cấu hình hotline/email chung nếu trung tâm cần đầu mối tổng đài riêng.
+- **Đã có — Lọc khóa học theo môn học trên trang chủ công khai (`frontend/index.html` + `ParentsRepository::publicLanding()`):** biến dãy nút môn học thành bộ lọc tương tác (`Tất cả` + số lượng từng môn, ánh xạ qua `lop_hoc.mon_hoc_id` kèm fallback chuẩn hóa tên môn), giữ nguyên carousel ngang, tự reset vị trí trượt và cung cấp trạng thái trống kèm nút tư vấn môn đó.
+- **Đã có — Sửa nét trang trí thừa ở tiêu đề có nút trượt (`frontend/index.html`):** đổi selector sang `.l-sec-head > div:first-child::before` để thanh nhấn xanh chỉ hiển thị trên cột tiêu đề.
+- **Đã có — Admin duyệt hiển thị công khai hồ sơ giảng dạy (`StaffRepository::setPublicVisibility()`, `staff.js`):** lưu danh sách ẩn qua `cau_hinh.public_hidden_teacher_ids`, cung cấp endpoint `PUT /api/administration/staff/{id}/public-visibility` (chỉ Admin) và nút chuyển nhanh `Ẩn web` / `Duyệt web` trên bảng Nhân sự.
+- **Đã có — Cấu hình hotline & email chung trung tâm (`CatalogRepository`, `CatalogValidator`, `catalog.js`, `index.html`):** cho phép Admin cấu hình hai khóa `hotline_trung_tam` và `email_trung_tam` trong màn Cấu hình hệ thống và tự động hiển thị trên trang chủ.
+- **Đã có — Biểu đồ tiến trình học tập Phụ huynh (`parents.html`, `parents.js`, `parents.css`):** biểu đồ SVG điểm bài tập theo buổi, đường mức độ tiếp thu quy đổi, 4 thẻ KPI tổng hợp và thanh phân bố 4 trạng thái chuyên cần.
+- **Đã có — Gợi ý ghép giáo viên/gia sư theo độ phù hợp (`AdmissionsRepository`, `AdmissionsService`, `admissions.js`):** chấm điểm 0–100 dựa trên chuyên môn/khối lớp, khu vực/hình thức, vai trò phù hợp loại lớp, kinh nghiệm, tải lịch 14 ngày tới và ngân sách; tự xếp hạng giảm dần kèm nhãn lý do.
+- **Đã có — Tự động cập nhật trạng thái thanh toán QR (`parents.js`):** tối ưu polling theo `visibilitychange` (tạm dừng khi ẩn tab, kiểm tra lại ngay khi quay lại tab, giãn chu kỳ nhẹ sau 2 phút) cho SePay/payOS và bổ sung tự động kiểm tra trạng thái cho hóa đơn VietQR đang chờ Admin đối soát.
+- **Đã có — Tùy chọn chạy Email Worker trên Railway (`backend/scripts/docker-entrypoint.sh`, `config/deploy.env.example`):** hỗ trợ bật vòng lặp nền `php spark educenter:email-worker` chạy dưới quyền `www-data` bằng biến môi trường `EMAIL_WORKER_ENABLED=true` và `EMAIL_WORKER_INTERVAL` (mặc định `300` giây, tối thiểu `30` giây).
 
 <a id="lich-su"></a>
 ## 11. Lịch sử và tài liệu nguồn

@@ -768,6 +768,12 @@ docker compose exec -T backend php spark educenter:email-status
 
    - Trên Windows local/server, có thể tạo **Task Scheduler** lặp mỗi 5 phút gọi:
      `docker compose -f D:\WEB\compose.yaml exec -T backend php spark educenter:email-worker --limit=20`
+   - Trên **Railway** (không cần tạo service cron riêng), thêm hai biến môi trường vào tab **Variables** của service Web cùng cấu hình SMTP thật:
+     ```dotenv
+     EMAIL_WORKER_ENABLED=true
+     EMAIL_WORKER_INTERVAL=300
+     ```
+     Khi bật, `backend/scripts/docker-entrypoint.sh` tự chạy vòng nền gọi `/usr/local/bin/php spark educenter:email-worker` dưới quyền `www-data` theo chu kỳ `EMAIL_WORKER_INTERVAL` giây (tối thiểu `30` giây; mặc định tắt `false` trên local/CI).
    - Với DB cũ, thực hiện [quy trình nâng cấp](#db-cu) đến 008. Mốc 007 thêm chỉ mục hàng đợi email. Không chạy lẻ migration trên DB đang sử dụng.
 
 ### 11.3. Làm mới bộ dữ liệu trình diễn cho tất cả vai trò (`lam-moi-du-lieu-mau.sql`)
