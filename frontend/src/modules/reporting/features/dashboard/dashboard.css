@@ -11,6 +11,45 @@
 #admin-dash .bars { gap:10px; height:158px; padding:24px 6px 30px; }
 #admin-dash .bars i::before { font-size:10px; white-space:nowrap; }
 
+/* ── Smart Operational Alerts Card (Admin & Giáo vụ) ── */
+.ec-alerts-card { margin-bottom:16px; border-left:4px solid var(--pri); }
+.ec-alerts-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+.ec-alerts-title-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.ec-alerts-head h2 { margin:0; font-size:15px; }
+.ec-alerts-badges { display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.ec-alerts-sub { margin:4px 0 0; font-size:12px; color:var(--g500); line-height:1.45; }
+.ec-alerts-loading { padding:14px 12px; font-size:12.5px; color:var(--g500); background:var(--g50); border-radius:var(--rs); text-align:center; }
+.ec-alert-pills { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+.ec-alert-pill { display:inline-flex; align-items:center; gap:6px; border:1px solid var(--g200); background:var(--g50); color:var(--g700); border-radius:999px; padding:5px 11px; font-size:12px; font-weight:600; cursor:pointer; transition:all .14s; }
+.ec-alert-pill:hover { background:var(--g100); border-color:var(--g300); color:var(--g900); }
+.ec-alert-pill.on { background:var(--pri-ll); border-color:var(--pri); color:var(--pri-d); }
+.ec-alert-pill b { display:inline-grid; place-items:center; min-width:18px; height:18px; padding:0 5px; border-radius:999px; background:var(--w); color:var(--g800); font-size:11px; font-weight:700; border:1px solid var(--g200); }
+.ec-alert-pill.on b { background:var(--pri); color:#fff; border-color:transparent; }
+.ec-alert-pill.zero:not(.on) { opacity:.72; }
+.ec-alerts-list { display:flex; flex-direction:column; gap:8px; }
+.ec-alert-row { display:flex; align-items:center; gap:12px; padding:10px 13px; border-radius:10px; border:1px solid var(--g200); background:var(--w); transition:border-color .12s, background .12s; }
+.ec-alert-row.is-critical { border-left:3.5px solid var(--err); background:#fff9fa; }
+.ec-alert-row.is-warning { border-left:3.5px solid var(--warn); background:#fffdf7; }
+.ec-alert-row:hover { border-color:var(--g300); }
+.ec-alert-dot { width:9px; height:9px; border-radius:50%; flex-shrink:0; }
+.ec-alert-row.is-critical .ec-alert-dot { background:var(--err); box-shadow:0 0 0 3px rgba(225,29,72,.16); }
+.ec-alert-row.is-warning .ec-alert-dot { background:var(--warn); box-shadow:0 0 0 3px rgba(245,158,11,.18); }
+.ec-alert-body { flex:1; min-width:0; }
+.ec-alert-top { display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin-bottom:2px; }
+.ec-alert-top strong { font-size:13px; color:var(--g900); }
+.ec-alert-cat { font-size:10.5px; font-weight:700; text-transform:uppercase; letter-spacing:.03em; padding:2px 7px; border-radius:6px; background:var(--g100); color:var(--g600); }
+.ec-alert-row.is-critical .ec-alert-cat { background:var(--err-ll); color:var(--err); }
+.ec-alert-row.is-warning .ec-alert-cat { background:var(--warn-ll); color:#92400e; }
+.ec-alert-detail { margin:0; font-size:12px; color:var(--g600); line-height:1.4; }
+.ec-alert-row .btn { flex-shrink:0; white-space:nowrap; }
+.ec-alerts-more { margin-top:10px; text-align:center; }
+.ec-alerts-ok { padding:14px 16px; border-radius:10px; background:#ecfdf5; border:1px solid #a7f3d0; color:#065f46; font-size:13px; font-weight:600; }
+@media (max-width:680px) {
+  .ec-alert-row { flex-direction:column; align-items:flex-start; gap:8px; }
+  .ec-alert-dot { display:none; }
+  .ec-alert-row .btn { align-self:flex-end; }
+}
+
 /* ── Reports page ── */
 .rpt-page { transition:opacity .15s; }
 .rpt-page.is-loading .rpt-kpis,

@@ -1356,6 +1356,220 @@
         },
       );
     }
+    function exportParentScheduleIcs() {
+      const currentStudent = student();
+      if (!currentStudent) {
+        notify("Chưa chọn học sinh để xuất lịch.", true);
+        return;
+      }
+      const active = sessions().filter(
+        (row) => !["huy", "doi"].includes(row.trangThai),
+      );
+      const events = active
+        .map((row) => {
+          const ymd = dateKey(row.ngay || row.date);
+          const parts = String(row.time || "").split(/\s*[-–]\s*/);
+          const startTime = (row.gioBatDau || parts[0] || "").slice(0, 5);
+          const endTime = (row.gioKetThuc || parts[1] || "").slice(0, 5);
+          return {
+            uid: `ec-parent-${currentStudent.id}-${row.buoiHocId || ymd}@educenter.erp`,
+            date: ymd,
+            startTime,
+            endTime,
+            summary: `${row.loai === "bu" ? "[Học bù] " : ""}${row.course || "Buổi học"} (${currentStudent.hoTen})`,
+            location: row.room || "EduCenter",
+            description: [
+              `Học viên: ${currentStudent.hoTen}`,
+              row.teacher ? `Người dạy: ${row.teacher}` : "",
+              row.room ? `Địa điểm / Link: ${row.room}` : "",
+              row.chuDe ? `Chủ đề: ${row.chuDe}` : "",
+            ]
+              .filter(Boolean)
+              .join("\n"),
+          };
+        })
+        .filter((ev) => ev.date && ev.startTime && ev.endTime);
+
+      if (!events.length) {
+        notify("Chưa có buổi học hiệu lực để xuất lịch (.ics).", true);
+        return;
+      }
+      const slug = String(currentStudent.maHv || currentStudent.id || "hoc-vien")
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, "-");
+      const res = window.ECCalendarExport?.download(
+        `lich-hoc-${slug}-${dayKey(serverNow)}.ics`,
+        events,
+        `Lịch học ${currentStudent.hoTen} · EduCenter`,
+      );
+      if (res?.ok) {
+        notify(
+          `Đã xuất ${res.count} buổi học ra tệp ${res.filename}. Mở bằng Google Calendar / Apple Calendar để đồng bộ.`,
+        );
+      } else {
+        notify("Không thể tạo tệp lịch (.ics).", true);
+      }
+    }
+
+    function openProgressPrintSheet() {
+      const currentStudent = student();
+      if (!currentStudent) {
+        notify("Chưa chọn học sinh để in phiếu học tập.", true);
+        return;
+      }
+      const list = notes();
+      if (!list.length) {
+        notify("Chưa có buổi học đã ghi sổ để xuất phiếu báo kết quả.", true);
+        return;
+      }
+      let present = 0, late = 0, excused = 0, unexcused = 0;
+      const scores = [];
+      const compValues = [];
+      list.forEach((row) => {
+        if (row.attend === "Có mặt") present++;
+        else if (row.attend === "Đi muộn") late++;
+        else if (row.attend === "Vắng có phép") excused++;
+        else if (row.attend === "Vắng không phép") unexcused++;
+        const s =
+          typeof row.diemSo === "number" && Number.isFinite(row.diemSo)
+            ? row.diemSo
+            : row.score && row.score !== "—" && Number.isFinite(Number(row.score))
+              ? Number(row.score)
+              : null;
+        if (s !== null) scores.push(s);
+        if (typeof row.mucTiepThuSo === "number" && row.mucTiepThuSo >= 1 && row.mucTiepThuSo <= 4) {
+          compValues.push(row.mucTiepThuSo);
+        }
+      });
+      const total = list.length;
+      const attended = present + late;
+      const attRate = Math.round((attended / total) * 100);
+      const avgScore = scores.length
+        ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1)
+        : "—";
+      const avgComp = compValues.length
+        ? compValues.reduce((a, b) => a + b, 0) / compValues.length
+        : null;
+      const compLabel =
+        avgComp === null
+          ? "Chưa đánh giá"
+          : avgComp >= 3.5
+            ? "Tốt"
+            : avgComp >= 2.5
+              ? "Khá"
+              : avgComp >= 1.5
+                ? "Trung bình"
+                : "Cần kèm thêm";
+
+      const chartEl = $("parentProgressCard")?.querySelector(".pp-chart-wrap");
+      const attendEl = $("parentProgressCard")?.querySelector(".pp-attend-box");
+      const chartCloneHtml = chartEl
+        ? chartEl.outerHTML
+            .replace(/id="parentScoreGrad"/g, 'id="parentScoreGradPrint"')
+            .replace(/url\(#parentScoreGrad\)/g, "url(#parentScoreGradPrint)")
+        : "";
+      const attendCloneHtml = attendEl ? attendEl.outerHTML : "";
+
+      const rowsHtml = list
+        .map(
+          (row) => `
+          <tr>
+            <td><strong>${esc(row.date)}</strong><span class="parent-cell-sub">${esc(row.course)}</span></td>
+            <td>${esc(row.attend || "—")}</td>
+            <td class="parent-money">${esc(row.score || "—")}</td>
+            <td>${esc(row.baiTap || "—")}${row.hanNop ? `<span class="parent-cell-sub">Hạn: ${esc(row.hanNop)}</span>` : ""}</td>
+            <td>${esc(row.comment || "—")}</td>
+          </tr>`,
+        )
+        .join("");
+
+      const printedAt = displayDate(dayKey(serverNow));
+      const sheetHtml = `
+        <div class="pp-print-sheet">
+          <div class="pp-sheet-header">
+            <div>
+              <div class="pp-sheet-brand">EDUCENTER ERP</div>
+              <h3 class="pp-sheet-title">PHIẾU BÁO KẾT QUẢ HỌC TẬP</h3>
+              <p class="pp-sheet-sub">Báo cáo tổng hợp chuyên cần, điểm bài tập và nhận xét giảng dạy</p>
+            </div>
+            <div class="pp-sheet-meta">
+              <div><span>Ngày xuất phiếu</span><strong>${esc(printedAt)}</strong></div>
+              <div><span>Tổng số buổi ghi sổ</span><strong>${total} buổi</strong></div>
+            </div>
+          </div>
+
+          <div class="pp-sheet-student">
+            <div><span>Học viên</span><strong>${esc(currentStudent.hoTen)}</strong></div>
+            <div><span>Mã học viên</span><strong>${esc(currentStudent.maHv || "—")}</strong></div>
+            <div><span>Khối / Trường</span><strong>${esc([currentStudent.tenCapLop, currentStudent.truong].filter(Boolean).join(" · ") || "—")}</strong></div>
+            <div><span>Phụ huynh</span><strong>${esc(account.hoTen || account.username)}</strong></div>
+          </div>
+
+          <div class="pp-kpis pp-sheet-kpis">
+            <div class="pp-kpi">
+              <span class="pp-kpi-lbl">Điểm trung bình</span>
+              <strong class="pp-kpi-val">${avgScore !== "—" ? `${avgScore}<small>/10</small>` : "—"}</strong>
+              <span class="pp-kpi-sub">${scores.length ? `Trên ${scores.length} buổi chấm điểm` : "Chưa có điểm"}</span>
+            </div>
+            <div class="pp-kpi">
+              <span class="pp-kpi-lbl">Tỷ lệ chuyên cần</span>
+              <strong class="pp-kpi-val">${attRate}%</strong>
+              <span class="pp-kpi-sub">${attended}/${total} buổi (Có mặt ${present}, Trễ ${late})</span>
+            </div>
+            <div class="pp-kpi">
+              <span class="pp-kpi-lbl">Mức tiếp thu TB</span>
+              <strong class="pp-kpi-val">${esc(compLabel)}</strong>
+              <span class="pp-kpi-sub">${avgComp !== null ? `${avgComp.toFixed(1)}/4.0` : "Đang cập nhật"}</span>
+            </div>
+            <div class="pp-kpi">
+              <span class="pp-kpi-lbl">Buổi vắng</span>
+              <strong class="pp-kpi-val">${excused + unexcused}</strong>
+              <span class="pp-kpi-sub">Có phép: ${excused} · Không phép: ${unexcused}</span>
+            </div>
+          </div>
+
+          ${chartCloneHtml}
+          ${attendCloneHtml}
+
+          <div class="pp-sheet-section">
+            <h4>Chi tiết điểm số &amp; nhận xét từng buổi</h4>
+            <div class="tw">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Ngày · Lớp</th>
+                    <th>Chuyên cần</th>
+                    <th>Điểm</th>
+                    <th>Bài tập về nhà</th>
+                    <th>Nhận xét giáo viên</th>
+                  </tr>
+                </thead>
+                <tbody>${rowsHtml}</tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="pp-sheet-sign">
+            <div>
+              <strong>Phụ huynh học sinh</strong>
+              <span>(Ký và ghi rõ họ tên)</span>
+            </div>
+            <div>
+              <strong>Đại diện EduCenter / Giáo viên</strong>
+              <span>Xuất từ hệ thống EduCenter ERP</span>
+            </div>
+          </div>
+        </div>`;
+
+      openDialog(
+        `Phiếu học tập · ${currentStudent.hoTen}`,
+        sheetHtml,
+        null,
+        "",
+        button("In / Lưu PDF", "print", "", "p"),
+      );
+    }
+
     function openPassword() { AccountUI.password(); }
 
     document.addEventListener("click", async (event) => {
@@ -1433,6 +1647,12 @@
           break;
         case "leave":
           openLeave();
+          break;
+        case "export-ics":
+          exportParentScheduleIcs();
+          break;
+        case "print-progress":
+          openProgressPrintSheet();
           break;
         case "pay":
           openInvoice(id, true);

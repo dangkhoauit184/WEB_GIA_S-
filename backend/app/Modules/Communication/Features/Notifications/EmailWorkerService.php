@@ -267,6 +267,7 @@ final class EmailWorkerService
         $maxAttempts = max(1, min(10, (int)($options['maxAttempts'] ?? self::DEFAULT_MAX_ATTEMPTS)));
         $skipReminders = (bool)($options['skipReminders'] ?? false);
         $dryRun = (bool)($options['dryRun'] ?? false);
+        $failFastOnConnectError = (bool)($options['failFastOnConnectError'] ?? false);
         $reminderHours = isset($options['reminderHours']) ? (int)$options['reminderHours'] : null;
 
         $reminders = $skipReminders
@@ -295,13 +296,52 @@ final class EmailWorkerService
             ];
         }
 
+        $config = config('Email');
+        if ($failFastOnConnectError && strtolower((string)($config->protocol ?? 'smtp')) === 'smtp') {
+            $host = trim((string)($config->SMTPHost ?? ''));
+            $port = (int)($config->SMTPPort ?? 25);
+            if ($host === '') {
+                return [
+                    'dryRun' => false,
+                    'smtpReachable' => false,
+                    'warning' => 'Chưa cấu hình SMTPHost trên môi trường hiện tại. Các email vẫn được giữ nguyên trong hàng đợi chờ gửi.',
+                    'reminders' => $reminders,
+                    'claimed' => 0,
+                    'sent' => 0,
+                    'retried' => 0,
+                    'permanentFailed' => 0,
+                    'errors' => [],
+                    'durationMs' => (int)round((microtime(true) - $startedAt) * 1000),
+                ];
+            }
+            $probeHost = (strtolower((string)($config->SMTPCrypto ?? '')) === 'ssl' && !str_contains($host, '://'))
+                ? 'ssl://' . $host
+                : $host;
+            $errno = 0;
+            $errstr = '';
+            $sock = @fsockopen($probeHost, $port > 0 ? $port : 25, $errno, $errstr, 2.0);
+            if ($sock === false) {
+                return [
+                    'dryRun' => false,
+                    'smtpReachable' => false,
+                    'warning' => "Không kết nối được máy chủ SMTP ({$host}:{$port}). Kiểm tra dịch vụ Mailpit / cấu hình SMTP; hàng đợi được giữ nguyên chưa tiêu hao lượt thử.",
+                    'reminders' => $reminders,
+                    'claimed' => 0,
+                    'sent' => 0,
+                    'retried' => 0,
+                    'permanentFailed' => 0,
+                    'errors' => [],
+                    'durationMs' => (int)round((microtime(true) - $startedAt) * 1000),
+                ];
+            }
+            fclose($sock);
+        }
+
         $claimed = self::claimBatch($limit, $maxAttempts);
         $sent = 0;
         $retried = 0;
         $permanentFailed = 0;
         $errors = [];
-
-        $config = config('Email');
 
         foreach ($claimed as $row) {
             $id = (int)$row['id'];
@@ -433,6 +473,60 @@ final class EmailWorkerService
                 'thuTiepLuc' => $r['email_thu_tiep_luc'],
                 'createdAt' => $r['created_at'],
             ], $recentFailures),
+        ];
+    }
+
+    /**
+     * Read-only queue overview for the Admin UI (never exposes SMTP passwords or secrets).
+     */
+    public static function queueOverview(int $limit = 30, int $maxAttempts = self::DEFAULT_MAX_ATTEMPTS): array
+    {
+        $limit = max(1, min(100, $limit));
+        $base = self::stats($maxAttempts);
+        $config = config('Email');
+        $host = trim((string)($config->SMTPHost ?? ''));
+        $port = (int)($config->SMTPPort ?? 0);
+        $protocol = (string)($config->protocol ?? 'smtp');
+        $fromEmail = (string)($config->fromEmail ?? '');
+
+        $rows = Store::rows(
+            "SELECT tb.id, tb.loai, tb.tieu_de, tb.noi_dung, tb.trang_thai_email,
+                    tb.so_lan_thu_email, tb.loi_email, tb.email_gui_luc,
+                    tb.email_thu_gan_nhat_luc, tb.email_thu_tiep_luc, tb.created_at,
+                    u.hoten AS nguoi_nhan, u.email AS email_nhan
+             FROM thong_bao tb
+             LEFT JOIN users u ON u.user_id = tb.user_id
+             WHERE tb.co_gui_email = 1
+             ORDER BY FIELD(tb.trang_thai_email, 'chua_gui', 'loi', 'da_gui'), tb.id DESC
+             LIMIT ?",
+            [$limit]
+        );
+
+        return [
+            'summary' => $base['summary'],
+            'smtp' => [
+                'configured' => $host !== '',
+                'protocol' => $protocol,
+                'host' => $host !== '' ? $host : null,
+                'port' => $port > 0 ? $port : null,
+                'fromEmail' => $fromEmail !== '' ? $fromEmail : null,
+                'reminderHours' => self::reminderLeadHours(),
+            ],
+            'items' => array_map(static fn(array $r) => [
+                'id' => (int)$r['id'],
+                'loai' => $r['loai'],
+                'tieuDe' => $r['tieu_de'],
+                'noiDung' => $r['noi_dung'],
+                'nguoiNhan' => $r['nguoi_nhan'] ?: 'Người dùng',
+                'emailNhan' => $r['email_nhan'] ?: null,
+                'trangThaiEmail' => $r['trang_thai_email'],
+                'soLanThuEmail' => (int)$r['so_lan_thu_email'],
+                'loiEmail' => $r['loi_email'],
+                'guiLuc' => $r['email_gui_luc'],
+                'thuGanNhatLuc' => $r['email_thu_gan_nhat_luc'],
+                'thuTiepLuc' => $r['email_thu_tiep_luc'],
+                'createdAt' => $r['created_at'],
+            ], $rows),
         ];
     }
 }

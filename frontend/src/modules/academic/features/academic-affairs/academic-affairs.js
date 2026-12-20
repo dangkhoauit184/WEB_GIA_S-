@@ -126,6 +126,7 @@ StaffUI.register('staff-dash', 'Tổng quan công việc Giáo vụ', () => Admi
     button.disabled = !StaffUI.can(feature);
     if (target === 'staff-reports' && !StaffUI.can('BaoCaoThongKe', 'view')) button.hidden = true;
   });
+  window.ECSmartAlerts?.mount('staffSmartAlertsCard');
 });
 
 StaffUI.register('staff-schedule', 'Thời khóa biểu', async () => { currentPortal = 'staff'; await loadAdminCalendar(); }, () => renderSharedCalendar('staffCalContainer', 'staff'));

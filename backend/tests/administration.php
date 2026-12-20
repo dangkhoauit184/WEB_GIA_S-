@@ -873,6 +873,76 @@ try {
     check(($landingContact['centerContact']['hotline']??'')==='1900 6868' && ($landingContact['centerContact']['email']??'')==='tuvan@educenter.vn',
         'Priority-2 #7 public landing exposes configured center hotline and email');
 
+    // ── 8. Smart Operational Alerts, Admin Email Queue UI & Ctrl+K Quick Search ──
+    // 8a. Smart Operational Alerts (access control + 4 live SQL detection buckets)
+    check(http('/api/reporting/dashboard/alerts','GET',null,$parentToken)[0]===403,'Smart Alerts denies PHU_HUYNH');
+    check(http('/api/reporting/dashboard/alerts','GET',null,$intakeTeacher2Token)[0]===403,'Smart Alerts denies GIAO_VIEN');
+    // Seed 1 unassigned session within 24h, 1 overdue invoice, 1 forgot-checkout past session, and 1 low-score student log
+    $alertTomorrow=(new DateTimeImmutable('+12 hours',new DateTimeZone('Asia/Ho_Chi_Minh')))->format('Y-m-d');
+    $alertTomorrowHour=(new DateTimeImmutable('+12 hours',new DateTimeZone('Asia/Ho_Chi_Minh')))->format('H:00:00');
+    $alertTomorrowEnd=(new DateTimeImmutable('+13 hours',new DateTimeZone('Asia/Ho_Chi_Minh')))->format('H:00:00');
+    if($alertTomorrowEnd<=$alertTomorrowHour){$alertTomorrow=(new DateTimeImmutable('tomorrow',new DateTimeZone('Asia/Ho_Chi_Minh')))->format('Y-m-d');$alertTomorrowHour='10:00:00';$alertTomorrowEnd='11:30:00';}
+    $alertUnassignedId=Store::insert('buoi_hoc',['lop_id'=>$onlineTutorClass['id'],'ngay'=>$alertTomorrow,'gio_bat_dau'=>$alertTomorrowHour,'gio_ket_thuc'=>$alertTomorrowEnd,'loai'=>'thuong','trang_thai'=>'du_kien']);
+    $alertYesterday=(new DateTimeImmutable('yesterday',new DateTimeZone('Asia/Ho_Chi_Minh')))->format('Y-m-d');
+    $alertForgotSessId=Store::insert('buoi_hoc',['lop_id'=>$onlineTutorClass['id'],'ngay'=>$alertYesterday,'gio_bat_dau'=>'08:00:00','gio_ket_thuc'=>'09:30:00','loai'=>'thuong','trang_thai'=>'dang_day']);
+    Store::execute('UPDATE lop_hoc_vien SET ngay_vao=? WHERE lop_id=? AND hoc_vien_id=?',[$alertYesterday,$onlineTutorClass['id'],$studentId]);
+    Store::execute('INSERT INTO phan_cong_buoi_hoc(buoi_hoc_id,user_id,vai_tro,trang_thai,checkin_luc,checkout_luc) VALUES(?,?,"day_chinh","da_phan_cong",?,NULL)',[
+        $alertForgotSessId,$intakeTeacher2['userId'],$alertYesterday.' 08:02:00'
+    ]);
+    Store::execute('INSERT INTO so_theo_doi_buoi_hoc(buoi_hoc_id,hoc_vien_id,trang_thai_diem_danh,bai_tap_id,diem_bai_tap_giay,nguoi_nhap_id) VALUES(?,?,"co_mat",?,9.0,?)',[
+        $alertForgotSessId,$studentId,$prevHwId,$intakeTeacher2['userId']
+    ]);
+    Store::execute('UPDATE so_theo_doi_buoi_hoc SET diem_bai_tap_giay=4.5 WHERE buoi_hoc_id=? AND hoc_vien_id=?',[$staffOnlHomeId,$studentId]);
+    $alertInvCode=(string)$staffInvoice['maHd'];
+    Store::execute('UPDATE hoa_don SET han_thanh_toan=? WHERE id=?',[$alertYesterday,$staffInvoice['id']]);
+    $adminAlerts=requestOk('/api/reporting/dashboard/alerts','GET',null,$token);
+    $staffAlerts=requestOk('/api/reporting/dashboard/alerts','GET',null,$staffToken);
+    $alertCats=array_column($adminAlerts['categories']??[],'items','key');
+    check(count($adminAlerts['categories']??[])===4 && ($adminAlerts['counts']['total']??0)>=4,'Smart Alerts returns all 4 operational categories');
+    check(count($alertCats['studentRisk']??[])>=1,'Smart Alerts detects at-risk student with low score');
+    check(in_array('ses-'.$alertUnassignedId,array_column($alertCats['unassignedSessions']??[],'id'),true),'Smart Alerts detects upcoming 48h session missing main teacher');
+    check(count(array_filter($alertCats['overdueInvoices']??[],fn($x)=>str_contains((string)($x['title']??''),$alertInvCode)))===1,'Smart Alerts detects overdue unpaid invoice');
+    check(count(array_filter($alertCats['attendanceAndRequests']??[],fn($x)=>str_starts_with((string)($x['id']??''),'co-')))>=1,'Smart Alerts detects forgot check-out past session');
+    check(count($staffAlerts['categories']??[])===4,'Smart Alerts works for GIAO_VU');
+    $alertsJson=json_encode($staffAlerts,JSON_UNESCAPED_UNICODE);
+    check(!str_contains($alertsJson,'donGia') && !str_contains($alertsJson,'thucNhan'),'Smart Alerts never leaks salary/rate fields');
+
+    // 8b. Admin Email Queue Overview & One-Click Run (Admin-only + no SMTP secret leak + audit log)
+    check(http('/api/communication/notifications/email-queue','GET',null,$staffToken)[0]===403,'Email Queue GET denies GIAO_VU');
+    check(http('/api/communication/notifications/email-queue','GET',null,$parentToken)[0]===403,'Email Queue GET denies PHU_HUYNH');
+    check(http('/api/communication/notifications/email-queue/run','POST',['dryRun'=>true],$staffToken)[0]===403,'Email Queue RUN denies GIAO_VU');
+    check(http('/api/communication/notifications/email-queue/run','POST',['unknownField'=>1],$token)[0]===400,'Email Queue RUN rejects unknown fields');
+    $queuedNotifId=Store::insert('thong_bao',[
+        'user_id'=>$parent,'tieu_de'=>'Thông báo test Email Queue '.$suffix,'noi_dung'=>'Nội dung kiểm thử hàng đợi email','loai'=>'hoa_don',
+        'co_gui_email'=>1,'trang_thai_email'=>'chua_gui','so_lan_thu_email'=>0
+    ]);
+    $queueData=requestOk('/api/communication/notifications/email-queue','GET',null,$token);
+    check(isset($queueData['summary']['pending'],$queueData['smtp']['configured']) && !isset($queueData['smtp']['SMTPPass'],$queueData['smtp']['password']),'Email Queue overview returns summary & sanitized SMTP metadata without secrets');
+    check(in_array($queuedNotifId,array_map('intval',array_column($queueData['items']??[],'id')),true),'Email Queue overview lists pending email notifications');
+    $queueRun=requestOk('/api/communication/notifications/email-queue/run','POST',['dryRun'=>true,'limit'=>5,'skipReminders'=>true],$token);
+    check(($queueRun['run']['dryRun']??false)===true && (int)($queueRun['run']['readyCount']??0)>=1 && isset($queueRun['queue']['summary']),'Email Queue RUN dryRun reports ready count and returns refreshed queue');
+    $emailAuditRow=Store::one("SELECT id FROM audit_log WHERE bang='thong_bao' AND du_lieu_moi LIKE '%chay_email_worker_ui%' ORDER BY id DESC LIMIT 1");
+    check($emailAuditRow!==null,'Email Queue RUN records chay_email_worker_ui audit log entry');
+
+    // 8c. Global Command Palette Quick Search (Ctrl + K)
+    check(http('/api/reporting/dashboard/quick-search?q=test','GET',null,$parentToken)[0]===403,'Quick Search denies PHU_HUYNH');
+    check(http('/api/reporting/dashboard/quick-search?q=test','GET',null,$intakeTeacher2Token)[0]===403,'Quick Search denies GIAO_VIEN');
+    $emptyQs=requestOk('/api/reporting/dashboard/quick-search?q=','GET',null,$token);
+    check(($emptyQs['items']??null)===[],'Quick Search returns empty items for blank query');
+    $qsParent=requestOk('/api/reporting/dashboard/quick-search?q='.urlencode('PH-'.$parent),'GET',null,$token);
+    check(count(array_filter($qsParent['items']??[],fn($x)=>$x['type']==='parent' && (int)$x['id']===(int)$parent))===1,'Quick Search matches parent by PH-<id>');
+    $qsParentPrefix=requestOk('/api/reporting/dashboard/quick-search?q=PH-','GET',null,$token);
+    check(count(array_filter($qsParentPrefix['items']??[],fn($x)=>$x['type']==='parent'))>=1,'Quick Search matches parents by PH- prefix');
+    $qsInv=requestOk('/api/reporting/dashboard/quick-search?q='.urlencode($alertInvCode),'GET',null,$staffToken);
+    check(count(array_filter($qsInv['items']??[],fn($x)=>$x['type']==='invoice' && str_contains((string)$x['title'],$alertInvCode)))===1,'Quick Search matches invoice by code for GIAO_VU');
+    $t2Username=(string)(Store::one('SELECT username FROM account WHERE user_id=?',[$intakeTeacher2['userId']])['username']??'gv');
+    $qsTeacherAdmin=requestOk('/api/reporting/dashboard/quick-search?q='.urlencode($t2Username),'GET',null,$token);
+    $qsTeacherStaff=requestOk('/api/reporting/dashboard/quick-search?q='.urlencode($t2Username),'GET',null,$staffToken);
+    check(count(array_filter($qsTeacherAdmin['items']??[],fn($x)=>$x['type']==='staff'))>=1,'Quick Search returns staff entries for ADMIN');
+    check(count(array_filter($qsTeacherStaff['items']??[],fn($x)=>$x['type']==='staff'))===0,'Quick Search hides staff directory from GIAO_VU');
+    $qsAdminJson=json_encode($qsTeacherAdmin,JSON_UNESCAPED_UNICODE);
+    check(!str_contains($qsAdminJson,'donGia') && !str_contains($qsAdminJson,'don_gia'),'Quick Search never exposes hourly rates or salary fields');
+
     echo "PASS: $assertions administration HTTP/MySQL assertions.\n";
 } catch(\Throwable $error) { fwrite(STDERR,$error->getMessage()."\n");$failed=true; }
 finally { if(is_resource($server)) { proc_terminate($server);proc_close($server); } }
