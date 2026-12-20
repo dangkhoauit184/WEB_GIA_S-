@@ -314,6 +314,29 @@ try {
         check(count($hintBuckets['strengths'])===1 && count($hintBuckets['weaknesses'])===1 && count($hintBuckets['actions'])===1,'parseTeacherHint classifies strengths, weaknesses, and actions cleanly');
         $hintedRes = $advisor::generateFromContext(array_merge($baseCtx,['ghiChuGiaoVien'=>'nắm chắc lý thuyết, hay nhầm dấu trừ, cần luyện thêm phương trình']));
         check($hintedRes['contextUsed']['coGhiChuGiaoVien']===true && str_contains($hintedRes['nhanXetBuoiHoc'],'nắm chắc lý thuyết') && str_contains($hintedRes['nhanXetBuoiHoc'],'hay nhầm dấu trừ') && str_contains($hintedRes['huongCaiThien'],'luyện thêm phương trình'),'ai advisor expands teacher quick hint into detailed session feedback and improvement plan');
+        $severeHintRes = $advisor::generateFromContext(array_merge($baseCtx,['diemBaiTapGiay'=>9.0,'mucTiepThu'=>5,'thaiDo'=>'tot','tone'=>'chi_tiet','ghiChuGiaoVien'=>'hoc ngu']));
+        check($severeHintRes['contextUsed']['coGhiChuGiaoVien']===true
+            && !str_contains(mb_strtolower($severeHintRes['nhanXetBuoiHoc']),'hoc ngu')
+            && !str_contains($severeHintRes['nhanXetBuoiHoc'],'xuất sắc')
+            && !str_contains($severeHintRes['huongCaiThien'],'nâng cao')
+            && str_contains($severeHintRes['nhanXetBuoiHoc'],'khó khăn')
+            && str_contains($severeHintRes['huongCaiThien'],'nền tảng')
+            && str_contains((string)$severeHintRes['nhanXetBaiTap'],'nền'),'ai advisor overrides generic praise and politely rewrites unaccented blunt negative teacher note');
+        $unaccentedMulti = $advisor::generateFromContext(array_merge($baseCtx,['ghiChuGiaoVien'=>'lam tot dai so nhung hay quen dau tru, can luyen them hinh hoc']));
+        check(str_contains($unaccentedMulti['nhanXetBuoiHoc'],'làm tốt đại số')
+            && str_contains($unaccentedMulti['nhanXetBuoiHoc'],'hay quên dấu trừ')
+            && str_contains($unaccentedMulti['huongCaiThien'],'luyện thêm hình học'),'ai advisor classifies and restores unaccented multi-clause Vietnamese hints');
+        $homographPositive = $advisor::parseTeacherHint('chăm chỉ, trả lời tốt, ghi chép cẩn thận');
+        check(count($homographPositive['strengths'])===3 && empty($homographPositive['weaknesses']) && empty($homographPositive['actions']),'parseTeacherHint protects Vietnamese homographs chăm chỉ / trả lời / cẩn thận');
+        $sleepyRes = $advisor::generateFromContext(array_merge($baseCtx,['ghiChuGiaoVien'=>'ngủ gật']));
+        check(str_contains($sleepyRes['nhanXetBuoiHoc'],'buồn ngủ') && !str_contains($sleepyRes['nhanXetBuoiHoc'],'hổng một số kiến thức'),'parseTeacherHint distinguishes ngủ gật from blunt slang');
+        $worksheetFiles = ['toan9-btvn-00.pdf','toan9-btvn-01.pdf','toan9-btvn-02.pdf','toan9-btvn-03.pdf','toan9-btvn-04.pdf','anh9-unit3.pdf','anh9-unit4.pdf','anh9-unit5.pdf'];
+        $wsOk = true;
+        foreach ($worksheetFiles as $wf) {
+            $wp = ROOTPATH.'../frontend/src/shared/worksheets/'.$wf;
+            if (!is_file($wp) || !str_starts_with((string)file_get_contents($wp, false, null, 0, 5), '%PDF-')) { $wsOk = false; break; }
+        }
+        check($wsOk, 'all 8 black-and-white worksheet PDF files exist with valid PDF magic header');
         $hintedPayload = $advisor::buildGeminiRequestPayload(array_merge($baseCtx,['ghiChuGiaoVien'=>'hay nhầm dấu trừ']), $advisor::DEFAULT_MODEL);
         check(str_contains($hintedPayload['input'],'hay nhầm dấu trừ'),'gemini request payload embeds teacher quick hint');
         putenv('GEMINI_API_KEY=test-gemini-key');
