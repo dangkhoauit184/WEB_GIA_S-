@@ -881,7 +881,7 @@ try {
     $alertTomorrow=(new DateTimeImmutable('+12 hours',new DateTimeZone('Asia/Ho_Chi_Minh')))->format('Y-m-d');
     $alertTomorrowHour=(new DateTimeImmutable('+12 hours',new DateTimeZone('Asia/Ho_Chi_Minh')))->format('H:00:00');
     $alertTomorrowEnd=(new DateTimeImmutable('+13 hours',new DateTimeZone('Asia/Ho_Chi_Minh')))->format('H:00:00');
-    if($alertTomorrowEnd<=$alertTomorrowHour){$alertTomorrow=(new DateTimeImmutable('tomorrow',new DateTimeZone('Asia/Ho_Chi_Minh')))->format('Y-m-d');$alertTomorrowHour='10:00:00';$alertTomorrowEnd='11:30:00';}
+    if($alertTomorrowEnd<=$alertTomorrowHour || $alertTomorrowHour==='09:00:00'){$alertTomorrow=(new DateTimeImmutable('tomorrow',new DateTimeZone('Asia/Ho_Chi_Minh')))->format('Y-m-d');$alertTomorrowHour='10:00:00';$alertTomorrowEnd='11:30:00';}
     $alertUnassignedId=Store::insert('buoi_hoc',['lop_id'=>$onlineTutorClass['id'],'ngay'=>$alertTomorrow,'gio_bat_dau'=>$alertTomorrowHour,'gio_ket_thuc'=>$alertTomorrowEnd,'loai'=>'thuong','trang_thai'=>'du_kien']);
     $alertYesterday=(new DateTimeImmutable('yesterday',new DateTimeZone('Asia/Ho_Chi_Minh')))->format('Y-m-d');
     $alertForgotSessId=Store::insert('buoi_hoc',['lop_id'=>$onlineTutorClass['id'],'ngay'=>$alertYesterday,'gio_bat_dau'=>'08:00:00','gio_ket_thuc'=>'09:30:00','loai'=>'thuong','trang_thai'=>'dang_day']);

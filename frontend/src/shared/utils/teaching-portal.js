@@ -93,6 +93,8 @@ window.TeachingPortal = (() => {
     let availabilityInProfile = false;
     const requestDrafts = { byKey: {}, lastReason: "" };
     let profileUpdate = Promise.resolve();
+    let pendingGuardStay = null;
+    let pendingGuardProceed = null;
 
     const escape = (value) =>
       String(value ?? "").replace(
@@ -988,7 +990,7 @@ window.TeachingPortal = (() => {
             button("Tải lại", "reload-session"),
         ) +
         `${!writable ? `<div class="card tp-muted">${disabledSession(session) ? "Ca học hiện chỉ được xem." : "Check-in để ghi sổ buổi học."} ${button(text.viewShiftBtn, "session", session.id)}</div>` : ""}
-        <form id="${p}-log-form" data-can-grade="${canGrade ? "1" : "0"}"><fieldset ${writable ? "" : "disabled"} style="border:0;min-width:0">
+        <form id="${p}-log-form" data-can-grade="${canGrade ? "1" : "0"}" novalidate><fieldset ${writable ? "" : "disabled"} style="border:0;min-width:0">
         <div class="card"><h2>Nội dung buổi học</h2>${field("Chủ đề bài học *", "chuDe", session.chuDeBaiHoc || "", "text", 'required maxlength="255"')}${textarea("Nội dung đã giảng dạy", "noiDung", session.noiDungBaiHoc || "", 15000)}
           <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--bd)">
             ${materialHeader}
@@ -1013,7 +1015,7 @@ window.TeachingPortal = (() => {
             ${select("Mức tiếp thu", "level-" + student.hocVienId, { "": "Chưa đánh giá", 1: "1 / 5", 2: "2 / 5", 3: "3 / 5", 4: "4 / 5", 5: "5 / 5" }, absent ? "" : student.mucTiepThu).replace("<select ", absent ? "<select disabled " : "<select ")}
             ${select("Thái độ", "attitude-" + student.hocVienId, { "": "Chưa đánh giá", tot: "Tốt", kha: "Khá", trung_binh: "Trung bình", can_cai_thien: "Cần cải thiện" }, absent ? "" : student.thaiDo).replace("<select ", absent ? "<select disabled " : "<select ")}
             <div class="full" data-absent-hint ${absent ? "" : "hidden"}><small class="tp-muted" style="color:var(--warn)">Vắng mặt — bỏ qua chấm điểm, tiếp thu và thái độ.</small></div>
-            ${writable ? `<div class="full tp-ai-bar" data-ai-bar="${student.hocVienId}"><div class="tp-ai-controls"><span class="tp-ai-label">✨ Trợ lý nhận xét</span><select class="tp-ai-tone" data-ai-tone="${student.hocVienId}" aria-label="Giọng văn gợi ý"><option value="chuan">Chuẩn mực</option><option value="khich_le">Khích lệ</option><option value="chi_tiet">Chi tiết</option></select><button type="button" class="btn sm tp-ai-btn" data-action="suggest-comment" data-id="${student.hocVienId}">Gợi ý nhận xét</button></div><span class="tp-ai-status" data-ai-status="${student.hocVienId}" hidden></span></div>` : ""}
+            ${writable ? `<div class="full tp-ai-bar" data-ai-bar="${student.hocVienId}"><div class="tp-ai-head"><span class="tp-ai-label">✨ Trợ lý nhận xét</span><span class="tp-ai-status" data-ai-status="${student.hocVienId}" hidden></span></div><div class="tp-ai-controls"><input type="text" class="tp-ai-hint" data-ai-hint="${student.hocVienId}" maxlength="300" placeholder="Nhập ý chính (VD: nắm chắc lý thuyết, hay nhầm dấu trừ, cần luyện thêm bài tập)..." aria-label="Ghi chú nhanh của giáo viên để tạo nhận xét chi tiết"><select class="tp-ai-tone" data-ai-tone="${student.hocVienId}" aria-label="Giọng văn gợi ý"><option value="chuan">Chuẩn mực</option><option value="khich_le">Khích lệ</option><option value="chi_tiet">Chi tiết</option></select><button type="button" class="btn sm tp-ai-btn" data-action="suggest-comment" data-id="${student.hocVienId}">Gợi ý nhận xét</button></div></div>` : ""}
             ${canGrade ? `<div class="full">${!gradeDisabled ? textarea("Nhận xét bài tập", "comment-" + student.hocVienId, student.nhanXetBaiTap || "", 255) : `<label>Nhận xét bài tập<textarea name="comment-${student.hocVienId}" rows="2" maxlength="255" disabled placeholder="Học viên vắng"></textarea></label>`}</div>` : ""}
             ${textarea("Nhận xét buổi học", "note-" + student.hocVienId, student.nhanXetBuoiHoc || "", 10000, 4)}
             ${textarea("Hướng cải thiện", "improve-" + student.hocVienId, student.huongCaiThien || "", 10000, 4)}
@@ -1022,6 +1024,7 @@ window.TeachingPortal = (() => {
             )
             .join("") || empty("Ca học chưa có học viên.")
         }</div></div>
+        <div class="tp-log-progress" data-log-progress role="status" aria-live="polite" ${writable ? "" : "hidden"}></div>
         <p class="tp-error" data-form-error role="alert" hidden></p><div class="tp-log-footer"><button class="btn p" type="submit" name="saveMode" value="save">Lưu sổ</button><button class="btn" type="submit" name="saveMode" value="checkout" ${session.checkoutLuc ? "disabled" : ""}>Lưu &amp; Check-out</button></div></fieldset></form>`
       );
     }
@@ -1339,6 +1342,7 @@ window.TeachingPortal = (() => {
           state.detail = detail;
           content.innerHTML =
             state.tab === "log" ? logView(detail) : sessionView(detail);
+          if (state.tab === "log") updateLogProgressBar();
         } catch (error) {
           if (version === renderVersion)
             content.innerHTML =
@@ -1358,10 +1362,188 @@ window.TeachingPortal = (() => {
       content.innerHTML = views[state.tab]();
     }
 
-    async function navigate(tab, sessionId, refresh = true) {
+    function cleanStudentLabel(name) {
+      return String(name || "")
+        .replace(/\s*\[[^\]]*\]\s*/g, " ")
+        .replace(/\s+/g, " ")
+        .trim() || "Học viên";
+    }
+
+    function formatNameList(names) {
+      if (names.length <= 2) return names.join(", ");
+      return `${names.slice(0, 2).join(", ")} và ${names.length - 2} học viên khác`;
+    }
+
+    function inspectLogProgress() {
+      const form = document.getElementById(`${p}-log-form`);
+      const students = Array.isArray(state.detail?.hocViens)
+        ? state.detail.hocViens
+        : [];
+      const result = {
+        form,
+        totalStudents: students.length,
+        missingTopic: false,
+        missingAttendance: [],
+        missingComments: [],
+        invalidScores: [],
+        firstRequiredEl: null,
+        firstCommentEl: null,
+        issues: [],
+      };
+      if (!form) return result;
+      const chuDeEl = form.elements.chuDe;
+      if (!chuDeEl?.value?.trim()) {
+        result.missingTopic = true;
+        result.firstRequiredEl = chuDeEl;
+      }
+      for (const student of students) {
+        const hvId = student.hocVienId;
+        const label = cleanStudentLabel(student.hoTen);
+        const attEl = form.elements["attendance-" + hvId];
+        const scoreEl = form.elements["score-" + hvId];
+        const noteEl = form.elements["note-" + hvId];
+        const att = attEl?.value || "";
+        if (!att) {
+          result.missingAttendance.push(label);
+          if (!result.firstRequiredEl) result.firstRequiredEl = attEl;
+        }
+        if (scoreEl && !scoreEl.disabled && scoreEl.value !== "") {
+          const val = Number(scoreEl.value);
+          if (Number.isNaN(val) || val < 0 || val > 10) {
+            result.invalidScores.push(label);
+            if (!result.firstRequiredEl) result.firstRequiredEl = scoreEl;
+          }
+        }
+        if (!noteEl?.value?.trim()) {
+          result.missingComments.push(label);
+          if (!result.firstCommentEl) result.firstCommentEl = noteEl;
+        }
+      }
+      if (result.missingTopic) {
+        result.issues.push("Chưa nhập Chủ đề bài học.");
+      }
+      if (result.missingAttendance.length) {
+        result.issues.push(
+          `Chưa điểm danh cho ${result.missingAttendance.length}/${result.totalStudents} học viên (${formatNameList(result.missingAttendance)}).`,
+        );
+      }
+      if (result.invalidScores.length) {
+        result.issues.push(
+          `Điểm bài tập không hợp lệ (phải từ 0 đến 10) cho: ${formatNameList(result.invalidScores)}.`,
+        );
+      }
+      if (result.missingComments.length) {
+        result.issues.push(
+          `Chưa có nhận xét buổi học cho ${result.missingComments.length}/${result.totalStudents} học viên (${formatNameList(result.missingComments)}).`,
+        );
+      }
+      return result;
+    }
+
+    function focusLogField(el) {
+      if (!el) return;
+      const studentCard = el.closest("details.tp-student");
+      if (studentCard) studentCard.open = true;
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      setTimeout(() => {
+        try {
+          el.focus({ preventScroll: true });
+        } catch {}
+      }, 60);
+    }
+
+    function updateLogProgressBar() {
+      const form = document.getElementById(`${p}-log-form`);
+      const bar = form?.querySelector("[data-log-progress]");
+      if (!form || !bar || bar.hidden) return;
+      const info = inspectLogProgress();
+      const pendingParts = [];
+      if (info.missingTopic) pendingParts.push("chưa nhập chủ đề");
+      if (info.missingAttendance.length)
+        pendingParts.push(
+          `${info.missingAttendance.length}/${info.totalStudents} học viên chưa điểm danh`,
+        );
+      if (info.missingComments.length)
+        pendingParts.push(
+          `${info.missingComments.length}/${info.totalStudents} học viên chưa nhận xét`,
+        );
+
+      if (pendingParts.length) {
+        bar.className = "tp-log-progress is-warn";
+        bar.innerHTML = `<span class="tp-log-progress-dot" aria-hidden="true"></span><span><b>Chưa hoàn tất sổ buổi học:</b> ${escape(pendingParts.join(" · "))}.${state.dirty ? " <em>(Chưa lưu thay đổi)</em>" : ""}</span>`;
+      } else if (state.dirty) {
+        bar.className = "tp-log-progress is-info";
+        bar.innerHTML =
+          '<span class="tp-log-progress-dot" aria-hidden="true"></span><span>Đã điền đầy đủ điểm danh &amp; nhận xét — bấm <b>Lưu sổ</b> để hoàn tất.</span>';
+      } else {
+        bar.className = "tp-log-progress is-ok";
+        bar.innerHTML =
+          '<span class="tp-log-progress-dot" aria-hidden="true"></span><span>Sổ buổi học đã điền đầy đủ điểm danh &amp; nhận xét.</span>';
+      }
+    }
+
+    function openLogGuardModal({
+      title,
+      intro,
+      items = [],
+      stayLabel = "Ở lại hoàn thiện",
+      leaveLabel = "Rời trang không lưu",
+      danger = true,
+      onStay = null,
+      onProceed = null,
+    }) {
+      pendingGuardStay = onStay;
+      pendingGuardProceed = onProceed;
+      const listHtml = items.length
+        ? `<ul class="tp-guard-list">${items.map((item) => `<li>${escape(item)}</li>`).join("")}</ul>`
+        : "";
+      modal(
+        title,
+        `<div class="tp-guard-box">
+          <p class="tp-guard-intro">${escape(intro)}</p>
+          ${listHtml}
+          <div class="tp-dialog-foot">
+            <button type="button" class="btn sm ${danger ? "tp-btn-danger" : ""}" data-action="guard-proceed">${escape(leaveLabel)}</button>
+            <button type="button" class="btn sm p" data-action="guard-stay">${escape(stayLabel)}</button>
+          </div>
+        </div>`,
+      );
+    }
+
+    function openUnsavedLeaveModal(onLeave, leaveLabel = "Rời trang không lưu") {
+      const info = inspectLogProgress();
+      const items = [...info.issues];
+      if (state.dirty) {
+        items.push("Các nội dung vừa nhập hoặc vừa gợi ý chưa được bấm Lưu sổ.");
+      }
+      const unfinished =
+        info.missingTopic ||
+        info.missingAttendance.length > 0 ||
+        info.missingComments.length > 0;
+      openLogGuardModal({
+        title: unfinished
+          ? "Sổ buổi học chưa nhận xét xong"
+          : "Sổ buổi học chưa được lưu",
+        intro: unfinished
+          ? "Bạn đang có các mục chưa hoàn tất trên Sổ buổi học. Nếu rời trang bây giờ, dữ liệu vừa nhập sẽ không được lưu:"
+          : "Bạn đã cập nhật Sổ buổi học nhưng chưa bấm Lưu sổ. Nếu rời trang bây giờ, các thay đổi sẽ bị mất:",
+        items,
+        stayLabel: unfinished ? "Ở lại nhận xét tiếp" : "Ở lại để lưu sổ",
+        leaveLabel,
+        danger: true,
+        onStay: () => focusLogField(info.firstRequiredEl || info.firstCommentEl),
+        onProceed: onLeave,
+      });
+    }
+
+    async function navigate(tab, sessionId, refresh = true, force = false) {
       if (!screens[tab]) tab = "dash";
-      if (state.dirty && !window.confirm("Sổ buổi học chưa lưu. Rời trang này?"))
+      if (!force && state.dirty) {
+        // Restore current hash when triggered via browser back/hashchange
+        history.replaceState(null, "", `${cfg.hashRoot}${cfg.hashPrefix}${state.tab}`);
+        openUnsavedLeaveModal(() => navigate(tab, sessionId, refresh, true));
         return;
+      }
       menu(false);
       state.dirty = false;
       state.materialDirty = false;
@@ -1627,8 +1809,26 @@ window.TeachingPortal = (() => {
         case "log":
           return navigate("log", id);
         case "close":
+          pendingGuardStay = null;
+          pendingGuardProceed = null;
           dialog.close();
           return;
+        case "guard-stay": {
+          const fn = pendingGuardStay;
+          pendingGuardStay = null;
+          pendingGuardProceed = null;
+          dialog.close();
+          if (typeof fn === "function") fn();
+          return;
+        }
+        case "guard-proceed": {
+          const fn = pendingGuardProceed;
+          pendingGuardStay = null;
+          pendingGuardProceed = null;
+          dialog.close();
+          if (typeof fn === "function") await fn();
+          return;
+        }
         case "account":
           accountMenu(document.getElementById(`${p}-account-menu`).hidden);
           return;
@@ -1717,6 +1917,13 @@ window.TeachingPortal = (() => {
           await render();
           return;
         case "reload-session":
+          if (state.tab === "log" && state.dirty) {
+            openUnsavedLeaveModal(
+              () => navigate(state.tab, state.sessionId, true, true),
+              "Tải lại & bỏ thay đổi",
+            );
+            return;
+          }
           return navigate(state.tab);
         case "availability-mode":
           state.availabilityMode = id;
@@ -1910,8 +2117,13 @@ window.TeachingPortal = (() => {
           toast(text.applyOppSuccess);
           return;
         case "logout":
-          if (state.dirty && !window.confirm("Sổ buổi học chưa lưu. Đăng xuất?"))
+          if (state.dirty) {
+            openUnsavedLeaveModal(async () => {
+              state.dirty = false;
+              await AccountUI.logout();
+            }, "Đăng xuất không lưu");
             return;
+          }
           state.dirty = false;
           await AccountUI.logout();
           return;
@@ -1931,6 +2143,7 @@ window.TeachingPortal = (() => {
       const levelEl = studentEl.querySelector(`[name="level-${studentId}"]`);
       const attitudeEl = studentEl.querySelector(`[name="attitude-${studentId}"]`);
       const toneEl = studentEl.querySelector(`[data-ai-tone="${studentId}"]`);
+      const hintEl = studentEl.querySelector(`[data-ai-hint="${studentId}"]`);
       const statusEl = studentEl.querySelector(`[data-ai-status="${studentId}"]`);
 
       const att = attEl?.value || "";
@@ -1956,6 +2169,7 @@ window.TeachingPortal = (() => {
         thaiDo: !absent && attitudeEl && !attitudeEl.disabled && attitudeEl.value !== "" ? attitudeEl.value : null,
         tone: toneEl?.value || "chuan",
         coBaiTapTruoc: canGrade,
+        ghiChuGiaoVien: hintEl?.value?.trim() || null,
       };
 
       const data = await api(`${ep.sessions}/${state.sessionId}/suggest-comment`, "post", payload);
@@ -1985,6 +2199,7 @@ window.TeachingPortal = (() => {
         fieldEl.classList.add("tp-ai-flash");
       });
       state.dirty = true;
+      updateLogProgressBar();
 
       if (statusEl) {
         const delta = data.contextUsed?.chenhLechDiem;
@@ -1992,8 +2207,11 @@ window.TeachingPortal = (() => {
           typeof delta === "number" && delta !== 0
             ? ` · ${delta > 0 ? "+" : ""}${delta}đ so với buổi trước`
             : "";
+        const hintBadge = data.contextUsed?.coGhiChuGiaoVien
+          ? " · Theo ghi chú GV"
+          : "";
         const sourceLabel = data.source === "gemini" ? "Gemini AI" : "Gợi ý thông minh";
-        statusEl.innerHTML = `<span class="tag ${data.source === "gemini" ? "ok" : "i"}">${escape(sourceLabel + deltaText)}</span>`;
+        statusEl.innerHTML = `<span class="tag ${data.source === "gemini" ? "ok" : "i"}">${escape(sourceLabel + hintBadge + deltaText)}</span>`;
         statusEl.hidden = false;
       }
 
@@ -2032,12 +2250,28 @@ window.TeachingPortal = (() => {
         element.disabled = false;
       }
     });
-    document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        accountMenu(false);
-        notifPanel(false);
-      }
-    });
+    document.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key === "Escape") {
+          accountMenu(false);
+          notifPanel(false);
+        }
+        if (
+          event.key === "Enter" &&
+          !event.isComposing &&
+          event.target?.matches?.("[data-ai-hint]")
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          const btn = event.target
+            .closest("[data-ai-bar]")
+            ?.querySelector('[data-action="suggest-comment"]');
+          if (btn && !btn.disabled) btn.click();
+        }
+      },
+      true,
+    );
 
     document.addEventListener("change", async (event) => {
       const { name, value } = event.target;
@@ -2139,11 +2373,14 @@ window.TeachingPortal = (() => {
         event.target.matches("[data-time24],input[type=date]")
       )
         validateTimeFields(event.target.form);
-      if (event.target.closest(`#${p}-log-form`) && !event.target.matches("[data-ai-tone]")) {
+      if (event.target.closest(`#${p}-log-form`) && !event.target.matches("[data-ai-tone],[data-ai-hint]")) {
         state.dirty = true;
+        const errEl = document.querySelector(`#${p}-log-form [data-form-error]`);
+        if (errEl) errEl.hidden = true;
         if (name && (name.startsWith("attendance-") || name.startsWith("score-"))) {
           syncStudentAttendanceRow(event.target.closest("details.tp-student"));
         }
+        updateLogProgressBar();
       }
       if (cfg.canEditMaterial && event.target.closest(`#${p}-material-form`)) {
         state.materialDirty = true;
@@ -2235,11 +2472,14 @@ window.TeachingPortal = (() => {
         event.target.matches("[data-time24],input[type=date]")
       )
         validateTimeFields(event.target.form);
-      if (event.target.closest(`#${p}-log-form`) && !event.target.matches("[data-ai-tone]")) {
+      if (event.target.closest(`#${p}-log-form`) && !event.target.matches("[data-ai-tone],[data-ai-hint]")) {
         state.dirty = true;
+        const errEl = document.querySelector(`#${p}-log-form [data-form-error]`);
+        if (errEl) errEl.hidden = true;
         if (name && (name.startsWith("attendance-") || name.startsWith("score-"))) {
           syncStudentAttendanceRow(event.target.closest("details.tp-student"));
         }
+        updateLogProgressBar();
       }
       if (cfg.canEditMaterial && event.target.closest(`#${p}-material-form`)) {
         state.materialDirty = true;
@@ -2257,6 +2497,55 @@ window.TeachingPortal = (() => {
         return;
       const errorElement = form.querySelector("[data-form-error]");
       errorElement.hidden = true;
+      if (form.id === `${p}-log-form`) {
+        if (document.activeElement?.matches?.("[data-ai-hint]")) return;
+        const info = inspectLogProgress();
+        const requiredIssues = [];
+        if (info.missingTopic) requiredIssues.push("Chưa nhập Chủ đề bài học");
+        if (info.missingAttendance.length)
+          requiredIssues.push(
+            `Chưa điểm danh cho ${formatNameList(info.missingAttendance)}`,
+          );
+        if (info.invalidScores.length)
+          requiredIssues.push(
+            `Điểm bài tập (0–10) chưa hợp lệ cho ${formatNameList(info.invalidScores)}`,
+          );
+        if (requiredIssues.length) {
+          errorElement.textContent = `Chưa thể lưu sổ: ${requiredIssues.join("; ")}.`;
+          errorElement.hidden = false;
+          toast("Vui lòng hoàn thiện các mục bắt buộc trên Sổ buổi học.");
+          focusLogField(info.firstRequiredEl);
+          updateLogProgressBar();
+          return;
+        }
+        const allowEmpty = form.dataset.allowEmptyComments === "1";
+        form.dataset.allowEmptyComments = "";
+        if (!allowEmpty && info.missingComments.length) {
+          const submitMode = event.submitter?.value || "save";
+          openLogGuardModal({
+            title: "Còn học viên chưa có nhận xét",
+            intro:
+              "Bạn đã điểm danh đầy đủ nhưng vẫn còn học viên chưa có nhận xét buổi học. Bạn muốn ở lại bổ sung hay vẫn lưu sổ ngay?",
+            items: [
+              `Chưa có nhận xét buổi học cho ${info.missingComments.length}/${info.totalStudents} học viên (${formatNameList(info.missingComments)}).`,
+            ],
+            stayLabel: "Ở lại viết nhận xét",
+            leaveLabel:
+              submitMode === "checkout" ? "Vẫn lưu & Check-out" : "Vẫn lưu sổ",
+            danger: false,
+            onStay: () => focusLogField(info.firstCommentEl),
+            onProceed: () => {
+              form.dataset.allowEmptyComments = "1";
+              const targetBtn =
+                form.querySelector(`button[type="submit"][value="${submitMode}"]`) ||
+                form.querySelector('button[type="submit"]');
+              if (form.requestSubmit && targetBtn) form.requestSubmit(targetBtn);
+              else form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+            },
+          });
+          return;
+        }
+      }
       form.setAttribute("aria-busy", "true");
       const submitters = [...form.querySelectorAll("[type=submit]")];
       submitters.forEach((item) => {

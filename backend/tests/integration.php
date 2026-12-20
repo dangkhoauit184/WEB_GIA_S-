@@ -274,8 +274,9 @@ try {
     $gvSuggest=requestOk('/api/academic/attendance/sessions/'.$teacherSession.'/suggest-comment','POST',[
         'hocVienId'=>$student['id'],'chuDe'=>'Bài giảng kiểm thử','trangThaiDiemDanh'=>'co_mat',
         'diemBaiTapGiay'=>8.5,'mucTiepThu'=>4,'thaiDo'=>'tot','tone'=>'khich_le','coBaiTapTruoc'=>true,
+        'ghiChuGiaoVien'=>'nắm chắc phần đại số, hay nhầm dấu trừ, cần luyện thêm bài tìm x',
     ],$teacherToken);
-    check(in_array($gvSuggest['source']??'',['gemini','smart_template'],true) && !empty($gvSuggest['nhanXetBuoiHoc']) && !empty($gvSuggest['huongCaiThien']) && !empty($gvSuggest['nhanXetBaiTap']) && !isset($gvSuggest['donGia']),'teacher AI comment suggestion returns structured Vietnamese feedback without leaking rate');
+    check(in_array($gvSuggest['source']??'',['gemini','smart_template'],true) && !empty($gvSuggest['nhanXetBuoiHoc']) && !empty($gvSuggest['huongCaiThien']) && !empty($gvSuggest['nhanXetBaiTap']) && !isset($gvSuggest['donGia']) && ($gvSuggest['contextUsed']['coGhiChuGiaoVien']??false)===true && str_contains($gvSuggest['nhanXetBuoiHoc'],'hay nhầm dấu trừ'),'teacher AI comment suggestion expands teacher hint into structured Vietnamese feedback without leaking rate');
     check(http('/api/academic/attendance/sessions/'.$teacherSession.'/suggest-comment','POST',['hocVienId'=>$student2['id']],$teacherToken)[0]===404,'teacher AI suggestion rejects student outside roster');
     check(http('/api/academic/attendance/sessions/'.$teacherSession.'/suggest-comment','POST',['hocVienId'=>$student['id'],'diemBaiTapGiay'=>12],$teacherToken)[0]===400,'teacher AI suggestion rejects invalid score');
     check($clock['checkinLuc']!==null && $clock['trangThai']==='dang_day','teacher checkin persists');

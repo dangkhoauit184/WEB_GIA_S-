@@ -310,6 +310,12 @@ try {
         check($fbRes['source']==='smart_template' && $fbRes['fallbackReason']==='no_api_key' && str_contains($fbRes['nhanXetBuoiHoc'],'Minh An') && $fbRes['nhanXetBaiTap']!==null && mb_strlen($fbRes['nhanXetBaiTap'])<=255 && $fbRes['contextUsed']['chenhLechDiem']===1.5,'ai advisor smart fallback works cleanly without API key');
         $absentRes = $advisor::generateFromContext(array_merge($baseCtx,['trangThaiDiemDanh'=>'vang_khong_phep','absent'=>true,'diemBaiTapGiay'=>null,'mucTiepThu'=>null,'thaiDo'=>null,'tone'=>'chi_tiet']));
         check($absentRes['nhanXetBaiTap']===null && str_contains(mb_strtolower($absentRes['nhanXetBuoiHoc']),'vắng'),'ai advisor handles absent student with null homework comment');
+        $hintBuckets = $advisor::parseTeacherHint('nắm chắc lý thuyết nhưng hay nhầm dấu trừ, cần luyện thêm phương trình');
+        check(count($hintBuckets['strengths'])===1 && count($hintBuckets['weaknesses'])===1 && count($hintBuckets['actions'])===1,'parseTeacherHint classifies strengths, weaknesses, and actions cleanly');
+        $hintedRes = $advisor::generateFromContext(array_merge($baseCtx,['ghiChuGiaoVien'=>'nắm chắc lý thuyết, hay nhầm dấu trừ, cần luyện thêm phương trình']));
+        check($hintedRes['contextUsed']['coGhiChuGiaoVien']===true && str_contains($hintedRes['nhanXetBuoiHoc'],'nắm chắc lý thuyết') && str_contains($hintedRes['nhanXetBuoiHoc'],'hay nhầm dấu trừ') && str_contains($hintedRes['huongCaiThien'],'luyện thêm phương trình'),'ai advisor expands teacher quick hint into detailed session feedback and improvement plan');
+        $hintedPayload = $advisor::buildGeminiRequestPayload(array_merge($baseCtx,['ghiChuGiaoVien'=>'hay nhầm dấu trừ']), $advisor::DEFAULT_MODEL);
+        check(str_contains($hintedPayload['input'],'hay nhầm dấu trừ'),'gemini request payload embeds teacher quick hint');
         putenv('GEMINI_API_KEY=test-gemini-key');
         $capturedModel = null;
         $okClient = static function(string $url, array $payload, string $key) use (&$capturedModel): array {
