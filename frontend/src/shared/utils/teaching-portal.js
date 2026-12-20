@@ -464,10 +464,13 @@ window.TeachingPortal = (() => {
       renderNotificationsPanel();
     }
 
+    const canOpenLog = (session) =>
+      Boolean(session?.checkinLuc) || session?.trangThai === "da_day";
+
     function sessionRows(sessions) {
       return sessions.map((session) => {
         const room = sessionRoomLabel(session);
-        return `<tr><td><b>${escape(session.maLop)}</b>${cfg.showClassType ? " " + classTypeTag(session.loaiLop) : ""}<br><small>${escape(session.tenLop)}</small></td><td><b>${date(session.ngay)}</b><br><small>${time(session.gioBatDau)}–${time(session.gioKetThuc)}${session.loai === "bu" ? " · Học bù" : ""}</small></td><td>${escape(formatPlace(session, cfg.placeFallback || "Trực tuyến"))}${room ? `<br><small>${escape(room)}</small>` : ""}</td><td>${tag(session.trangThai)}</td><td class="act-col"><div class="act-row">${button("Xem ca", "session", session.id)}${button("Ghi sổ", "log", session.id)}</div></td></tr>`;
+        return `<tr><td><b>${escape(session.maLop)}</b>${cfg.showClassType ? " " + classTypeTag(session.loaiLop) : ""}<br><small>${escape(session.tenLop)}</small></td><td><b>${date(session.ngay)}</b><br><small>${time(session.gioBatDau)}–${time(session.gioKetThuc)}${session.loai === "bu" ? " · Học bù" : ""}</small></td><td>${escape(formatPlace(session, cfg.placeFallback || "Trực tuyến"))}${room ? `<br><small>${escape(room)}</small>` : ""}</td><td>${tag(session.trangThai)}</td><td class="act-col"><div class="act-row">${button("Xem ca", "session", session.id)}${canOpenLog(session) ? button("Ghi sổ", "log", session.id) : ""}</div></td></tr>`;
       });
     }
 
@@ -773,7 +776,19 @@ window.TeachingPortal = (() => {
       const formHtml = editable
         ? `<form id="${p}-material-form" data-session-id="${session.id}" style="margin-top:12px">
           <div class="tp-form-grid">
-            <div class="full"><label>Tải tệp (PDF, Word, PPT, Excel, ảnh · ≤ 10 MB)<input name="file" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.png,.jpg,.jpeg"></label><small class="tp-muted" data-selected-file style="display:block;margin-top:4px"></small></div>
+            <div class="full">
+              <span class="tp-upload-caption">Tải tệp tài liệu chuẩn bị buổi học</span>
+              <label class="tp-upload-drop" data-upload-drop>
+                <input name="file" type="file" class="tp-upload-input" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.png,.jpg,.jpeg">
+                <span class="tp-upload-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span>
+                <span class="tp-upload-text">
+                  <b data-upload-title>Chọn tệp từ máy hoặc kéo thả vào đây</b>
+                  <small>Hỗ trợ PDF, Word, PowerPoint, Excel, ảnh PNG/JPG · tối đa 10 MB</small>
+                </span>
+                <span class="tp-upload-cta">Chọn tệp</span>
+              </label>
+              <div class="tp-upload-picked" data-selected-file hidden></div>
+            </div>
             ${field("Tiêu đề tài liệu", "tieuDe", mat.tieuDe || "", "text", 'maxlength="255" placeholder="VD: Bài giảng & BTVN tuần 4"')}
             ${field("Hoặc liên kết (URL)", "fileUrl", !mat.laTepTaiLen ? mat.url || "" : "", "url", 'maxlength="255" placeholder="https://..."')}
             <div class="full">${textarea("Hướng dẫn chuẩn bị (tùy chọn)", "ghiChu", mat.ghiChu || "", 15000)}</div>
@@ -860,6 +875,17 @@ window.TeachingPortal = (() => {
       const mainTeacherMeta = session.tenGiaoVienChinh
         ? ` · GV chính: ${escape(session.tenGiaoVienChinh)}`
         : "";
+      const logAllowed = canOpenLog(session);
+      const nowServer = state.workspace?.serverNow || "";
+      const beforeShiftStart =
+        Boolean(nowServer) && nowServer < schedStart && !session.checkinLuc;
+      const logLockNote = logAllowed
+        ? ""
+        : ["huy", "doi"].includes(session.trangThai)
+          ? '<p class="tp-muted tp-log-lock-hint">Ca học đã hủy hoặc đổi lịch nên không mở Sổ buổi học.</p>'
+          : beforeShiftStart
+            ? `<p class="tp-muted tp-log-lock-hint">Ca học chưa bắt đầu (${date(session.ngay)} · ${time(session.gioBatDau)}–${time(session.gioKetThuc)}). Cần <b>Check-in</b> khi vào ca để mở Sổ buổi học.</p>`
+            : '<p class="tp-muted tp-log-lock-hint">Cần bấm <b>Check-in</b> vào ca học trước khi mở Sổ buổi học.</p>';
       return (
         head(
           screens.session,
@@ -875,7 +901,7 @@ window.TeachingPortal = (() => {
           )
           .join(
             "",
-          )}${outsideScheduleNotice}</div><div class="card"><h2>Sổ buổi học &amp; Yêu cầu</h2><p class="tp-muted">${session.hocViens.length} học viên trong ca.</p><div class="tp-row">${button("Mở sổ buổi học", "log", session.id, "p")}</div>${shiftRequestControls(session)}</div></div>` +
+          )}${outsideScheduleNotice}</div><div class="card"><h2>Sổ buổi học &amp; Yêu cầu</h2><p class="tp-muted">${session.hocViens.length} học viên trong ca.</p><div class="tp-row">${button(logAllowed ? (disabledSession(session) ? "Xem sổ buổi học" : "Mở sổ buổi học") : "Mở sổ buổi học", "log", session.id, "p", !logAllowed)}</div>${logLockNote}${shiftRequestControls(session)}</div></div>` +
         materialCard(session)
       );
     }
@@ -925,6 +951,30 @@ window.TeachingPortal = (() => {
     }
 
     function logView(session) {
+      if (!canOpenLog(session)) {
+        const canceled = ["huy", "doi"].includes(session.trangThai);
+        return (
+          head(
+            "Sổ buổi học",
+            sessionTitle(session),
+            '<span class="tag w">Chưa Check-in</span>' +
+              button("← Chi tiết ca", "session", session.id, "p"),
+          ) +
+          `<div class="card tp-log-locked">
+            <div class="tp-log-locked-icon" aria-hidden="true">🔒</div>
+            <h2>${canceled ? "Ca học đã hủy hoặc đổi lịch" : "Sổ buổi học chưa mở"}</h2>
+            <p class="tp-muted">${
+              canceled
+                ? "Ca học này đã hủy hoặc đổi sang lịch khác nên không thể mở sổ buổi học."
+                : `Ca học ${date(session.ngay)} (${time(session.gioBatDau)}–${time(session.gioKetThuc)}) chưa được Check-in. Vui lòng vào Chi tiết ca và bấm Check-in khi bắt đầu buổi học để mở sổ điểm danh và nhận xét.`
+            }</p>
+            <div class="tp-actions" style="justify-content:center;margin-top:14px">
+              ${button("← Quay lại Chi tiết ca", "session", session.id, "p")}
+              ${button("Về Lịch dạy", "tab", "schedule")}
+            </div>
+          </div>`
+        );
+      }
       const writable = !disabledSession(session) && Boolean(session.checkinLuc);
       const attendanceOptions = {
         "": "Chọn điểm danh",
@@ -2220,16 +2270,54 @@ window.TeachingPortal = (() => {
 
     function updatePickedFileLabel(target) {
       if (!target.matches('input[type="file"]')) return;
-      const info = target
-        .closest(`#${p}-material-form`)
-        ?.querySelector("[data-selected-file]");
+      const form = target.closest(`#${p}-material-form`);
+      const info = form?.querySelector("[data-selected-file]");
+      const drop = form?.querySelector("[data-upload-drop]");
+      const titleEl = form?.querySelector("[data-upload-title]");
       const picked = target.files?.[0];
+      if (drop) drop.classList.toggle("has-file", Boolean(picked));
+      if (titleEl) {
+        titleEl.textContent = picked
+          ? "Đã chọn tệp — bấm để đổi tệp khác"
+          : "Chọn tệp từ máy hoặc kéo thả vào đây";
+      }
       if (info) {
-        info.textContent = picked
-          ? `Đã chọn tệp: ${picked.name} (${formatBytes(picked.size)}) — Bấm "Tải lên & Lưu tài liệu" để lưu.`
-          : "";
+        if (picked) {
+          info.innerHTML = `<span class="tp-picked-name">📄 ${escape(picked.name)}</span><span class="tp-picked-meta">${escape(formatBytes(picked.size))} · Bấm <b>Lưu tài liệu</b> để tải lên</span>`;
+          info.hidden = false;
+        } else {
+          info.innerHTML = "";
+          info.hidden = true;
+        }
       }
     }
+
+    document.addEventListener("dragover", (event) => {
+      const drop = event.target?.closest?.("[data-upload-drop]");
+      if (!drop) return;
+      event.preventDefault();
+      drop.classList.add("is-dragover");
+    });
+    document.addEventListener("dragleave", (event) => {
+      const drop = event.target?.closest?.("[data-upload-drop]");
+      if (!drop) return;
+      if (!drop.contains(event.relatedTarget)) drop.classList.remove("is-dragover");
+    });
+    document.addEventListener("drop", (event) => {
+      const drop = event.target?.closest?.("[data-upload-drop]");
+      if (!drop) return;
+      event.preventDefault();
+      drop.classList.remove("is-dragover");
+      const fileInput = drop.querySelector('input[type="file"]');
+      const file = event.dataTransfer?.files?.[0];
+      if (fileInput && file) {
+        const dt = new DataTransfer();
+        dt.items.add(file);
+        fileInput.files = dt.files;
+        state.materialDirty = true;
+        updatePickedFileLabel(fileInput);
+      }
+    });
 
     document.addEventListener("click", async (event) => {
       if (!event.target.closest(".tp-account")) accountMenu(false);
