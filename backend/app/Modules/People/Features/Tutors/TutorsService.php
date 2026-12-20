@@ -2,7 +2,7 @@
 namespace App\Modules\People\Features\Tutors;
 
 use App\Modules\Academic\Features\Admissions\{AdmissionsModel, AdmissionsRepository, AdmissionsService};
-use App\Modules\Academic\Features\Attendance\{SessionMaterialService, ShiftRequestPolicy};
+use App\Modules\Academic\Features\Attendance\{SessionCommentAdvisor, SessionMaterialService, ShiftRequestPolicy};
 use App\Modules\People\Features\Teachers\{TeachersRepository, TeachersService};
 use App\Shared\{ApiException, Input, Store};
 use CodeIgniter\HTTP\Files\UploadedFile;
@@ -97,6 +97,18 @@ final class TutorsService
                 ['thao_tac' => $direction === 'in' ? 'checkin' : 'checkout']);
         });
         return self::detail($id);
+    }
+
+    public static function suggestComment(int $id, array $body): array
+    {
+        $actor = TutorsFilter::tutor();
+        $session = TutorsRepository::session($id, $actor['userId']);
+        self::writable($session);
+        if (!$session['checkin_luc']) {
+            throw new ApiException(409, 'Bạn cần check-in trước khi dùng gợi ý nhận xét.');
+        }
+        $students = TutorsRepository::students($session);
+        return SessionCommentAdvisor::suggestForSession($session, $students, $body);
     }
 
     public static function saveLog(int $id, array $body): array

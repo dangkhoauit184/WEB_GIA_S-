@@ -267,5 +267,68 @@ try {
     $spoofReq->setGlobal('server', ['REMOTE_ADDR' => '198.51.100.99']);
     $spoofReq->setHeader('CF-Connecting-IP', '10.0.0.1');
     check(\App\Shared\Access::clientIp($spoofReq) === '198.51.100.99', 'clientIp ignores forged CF-Connecting-IP from untrusted public IP');
+    // AI Session Comment Advisor unit tests (Gemini Interactions API v1 + smart fallback, no network/DB)
+    $advisor = \App\Modules\Academic\Features\Attendance\SessionCommentAdvisor::class;
+    rejects(fn()=>$advisor::validateInput(['hocVienId'=>1,'extraField'=>'x']),'ai advisor rejects unknown field');
+    rejects(fn()=>$advisor::validateInput(['hocVienId'=>1,'diemBaiTapGiay'=>10.5]),'ai advisor rejects score > 10');
+    rejects(fn()=>$advisor::validateInput(['hocVienId'=>1,'mucTiepThu'=>6]),'ai advisor rejects level > 5');
+    rejects(fn()=>$advisor::validateInput(['hocVienId'=>1,'tone'=>'casual']),'ai advisor rejects unsupported tone');
+    $validAiIn = $advisor::validateInput(['hocVienId'=>7,'diemBaiTapGiay'=>8.5,'mucTiepThu'=>4,'thaiDo'=>'tot','coBaiTapTruoc'=>true]);
+    check($validAiIn['hocVienId']===7 && $validAiIn['tone']==='chuan' && $validAiIn['coBaiTapTruoc']===true,'ai advisor validates input and defaults tone');
+    $baseCtx = [
+        'hocVienId'=>7,'hoTen'=>'[SQLDEMO] Nguyễn Minh An','tenGoi'=>'Minh An',
+        'monHoc'=>'Toán','capLop'=>'Lớp 9','tenLop'=>'Toán 9A','ngay'=>'2026-12-20',
+        'chuDe'=>'Hệ phương trình bậc nhất','noiDung'=>'Giải bài tập thực tế',
+        'trangThaiDiemDanh'=>'co_mat','absent'=>false,'diemBaiTapGiay'=>8.5,
+        'mucTiepThu'=>4,'thaiDo'=>'tot','tone'=>'khich_le','coBaiTapTruoc'=>true,
+        'history'=>[['ngay'=>'2026-12-18','trang_thai_diem_danh'=>'co_mat','diem_bai_tap_giay'=>7.0,'muc_tiep_thu'=>3]],
+        'historyMeta'=>['prevScore'=>7.0,'scoreDelta'=>1.5,'recentAbsences'=>0],
+    ];
+    $reqPayload = $advisor::buildGeminiRequestPayload($baseCtx, $advisor::DEFAULT_MODEL);
+    check($reqPayload['model']==='gemini-4-hydrogen' && $reqPayload['store']===false && ($reqPayload['response_format']['mime_type']??'')==='application/json','gemini interactions v1 payload uses gemini-4-hydrogen and JSON schema');
+    $parsedV1 = $advisor::extractGeminiJson(json_encode([
+        'steps'=>[['type'=>'model_output','content'=>[['type'=>'text','text'=>json_encode([
+            'nhanXetBuoiHoc'=>'Minh An học tập rất tập trung trong buổi học.',
+            'huongCaiThien'=>'Tiếp tục ôn luyện các bài toán thực tế.',
+            'nhanXetBaiTap'=>'Bài tập đạt 8.5/10, tiến bộ rõ rệt.',
+        ], JSON_UNESCAPED_UNICODE)]]]],
+    ]));
+    check($parsedV1 !== null && str_contains($parsedV1['nhanXetBuoiHoc'],'Minh An'),'extractGeminiJson parses Interactions v1 steps payload');
+    $parsedFence = $advisor::extractGeminiJson(json_encode([
+        'outputs'=>[['type'=>'text','text'=>"```json\n{\"nhanXetBuoiHoc\":\"Tốt\",\"huongCaiThien\":\"Ôn thêm\",\"nhanXetBaiTap\":null}\n```"]],
+    ]));
+    check($parsedFence !== null && $parsedFence['nhanXetBuoiHoc']==='Tốt' && $parsedFence['nhanXetBaiTap']===null,'extractGeminiJson strips markdown json fence');
+    check($advisor::extractGeminiJson('{broken')===null,'extractGeminiJson handles invalid json safely');
+    $prevGemKey = getenv('GEMINI_API_KEY');
+    $prevGoogKey = getenv('GOOGLE_API_KEY');
+    $prevGemModel = getenv('GEMINI_MODEL');
+    try {
+        putenv('GEMINI_API_KEY=');
+        putenv('GOOGLE_API_KEY=');
+        putenv('GEMINI_MODEL=gemini-2.5-flash');
+        $fbRes = $advisor::generateFromContext($baseCtx);
+        check($fbRes['source']==='smart_template' && $fbRes['fallbackReason']==='no_api_key' && str_contains($fbRes['nhanXetBuoiHoc'],'Minh An') && $fbRes['nhanXetBaiTap']!==null && mb_strlen($fbRes['nhanXetBaiTap'])<=255 && $fbRes['contextUsed']['chenhLechDiem']===1.5,'ai advisor smart fallback works cleanly without API key');
+        $absentRes = $advisor::generateFromContext(array_merge($baseCtx,['trangThaiDiemDanh'=>'vang_khong_phep','absent'=>true,'diemBaiTapGiay'=>null,'mucTiepThu'=>null,'thaiDo'=>null,'tone'=>'chi_tiet']));
+        check($absentRes['nhanXetBaiTap']===null && str_contains(mb_strtolower($absentRes['nhanXetBuoiHoc']),'vắng'),'ai advisor handles absent student with null homework comment');
+        putenv('GEMINI_API_KEY=test-gemini-key');
+        $capturedModel = null;
+        $okClient = static function(string $url, array $payload, string $key) use (&$capturedModel): array {
+            $capturedModel = $payload['model'];
+            return ['status'=>200,'body'=>json_encode(['steps'=>[['type'=>'model_output','content'=>[['type'=>'text','text'=>json_encode([
+                'nhanXetBuoiHoc'=>'Minh An tiến bộ vượt bậc ở chủ đề Hệ phương trình.',
+                'huongCaiThien'=>'Ôn thêm dạng bài lập hệ từ đề toán thực tế.',
+                'nhanXetBaiTap'=>'Điểm 8.5/10, tăng 1.5 điểm so với buổi trước.',
+            ], JSON_UNESCAPED_UNICODE)]]]]])];
+        };
+        $gemRes = $advisor::generateFromContext($baseCtx, $okClient);
+        check($gemRes['source']==='gemini' && $gemRes['model']==='gemini-4-hydrogen' && $capturedModel==='gemini-4-hydrogen' && $gemRes['fallbackReason']===null,'ai advisor upgrades legacy 2.5 model and uses live gemini response when available');
+        $failClient = static fn(string $u, array $p, string $k): array => ['status'=>503,'body'=>'unavailable'];
+        $degraded = $advisor::generateFromContext($baseCtx, $failClient);
+        check($degraded['source']==='smart_template' && $degraded['fallbackReason']==='api_unavailable' && $degraded['nhanXetBuoiHoc']!=='','ai advisor degrades cleanly to smart fallback on Gemini HTTP error');
+    } finally {
+        putenv($prevGemKey===false?'GEMINI_API_KEY':'GEMINI_API_KEY='.$prevGemKey);
+        putenv($prevGoogKey===false?'GOOGLE_API_KEY':'GOOGLE_API_KEY='.$prevGoogKey);
+        putenv($prevGemModel===false?'GEMINI_MODEL':'GEMINI_MODEL='.$prevGemModel);
+    }
     echo "PASS: $assertions PHP core assertions (no database writes).\n";
 } catch(\Throwable $error) { fwrite(STDERR,$error->getMessage()."\n"); exit(1); }

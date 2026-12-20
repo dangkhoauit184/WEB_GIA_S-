@@ -266,9 +266,18 @@ try {
         'baiTapChamId'=>$prevHwId,
         'hocViens'=>[['hocVienId'=>$student['id'],'trangThaiDiemDanh'=>'co_mat','diemBaiTapGiay'=>8.5,'nhanXetBaiTap'=>'Làm tốt BTVN buổi trước']]];
     check(http('/api/academic/attendance/sessions/'.$teacherSession.'/log','PUT',$teacherLog,$teacherToken)[0]===409,'checkin required for log');
+    check(http('/api/academic/attendance/sessions/'.$teacherSession.'/suggest-comment','POST',['hocVienId'=>$student['id']],$teacherToken)[0]===409,'checkin required for teacher AI comment suggestion');
+    check(http('/api/academic/attendance/sessions/'.$teacherSession.'/suggest-comment','POST',['hocVienId'=>$student['id']],$parentToken)[0]===403,'parent forbidden from teacher AI comment suggestion');
     check(http('/api/academic/attendance/sessions/'.$teacherSession.'/log','PUT',$teacherLog+['baiTap'=>['tieuDe'=>'Không được giao mới']],$teacherToken)[0]===400,'session log rejects creating new homework');
     check(http('/api/academic/attendance/sessions/'.$teacherSession.'/checkin','POST',['checkinLuc'=>'2000-01-01'],$teacherToken)[0]===400,'server rejects client clock');
     $clock=requestOk('/api/academic/attendance/sessions/'.$teacherSession.'/checkin','POST',[],$teacherToken);
+    $gvSuggest=requestOk('/api/academic/attendance/sessions/'.$teacherSession.'/suggest-comment','POST',[
+        'hocVienId'=>$student['id'],'chuDe'=>'Bài giảng kiểm thử','trangThaiDiemDanh'=>'co_mat',
+        'diemBaiTapGiay'=>8.5,'mucTiepThu'=>4,'thaiDo'=>'tot','tone'=>'khich_le','coBaiTapTruoc'=>true,
+    ],$teacherToken);
+    check(in_array($gvSuggest['source']??'',['gemini','smart_template'],true) && !empty($gvSuggest['nhanXetBuoiHoc']) && !empty($gvSuggest['huongCaiThien']) && !empty($gvSuggest['nhanXetBaiTap']) && !isset($gvSuggest['donGia']),'teacher AI comment suggestion returns structured Vietnamese feedback without leaking rate');
+    check(http('/api/academic/attendance/sessions/'.$teacherSession.'/suggest-comment','POST',['hocVienId'=>$student2['id']],$teacherToken)[0]===404,'teacher AI suggestion rejects student outside roster');
+    check(http('/api/academic/attendance/sessions/'.$teacherSession.'/suggest-comment','POST',['hocVienId'=>$student['id'],'diemBaiTapGiay'=>12],$teacherToken)[0]===400,'teacher AI suggestion rejects invalid score');
     check($clock['checkinLuc']!==null && $clock['trangThai']==='dang_day','teacher checkin persists');
     check(($clock['quyenYeuCau']['coTheDoiLich']??true)===false && ($clock['quyenYeuCau']['coTheChinhCong']??true)===false,'in-progress teacher shift disables both reschedule and time adjustment');
     check(http('/api/academic/attendance/requests','POST',['loai'=>'doi_lich','buoiHocId'=>$teacherSession,'lyDo'=>'Thử đổi lịch lúc đang dạy','ngayMoi'=>'2098-01-09','gioBatDau'=>'18:00','gioKetThuc'=>'20:00'],$teacherToken)[0]===409,'in-progress shift blocks reschedule request');
@@ -494,7 +503,14 @@ try {
     check(http('/api/people/assistants/requests', 'POST', ['loai'=>'dieu_chinh_cong','buoiHocId'=>$taLogSession,'lyDo'=>'Chỉnh công ca chưa học','checkinMoi'=>'2098-01-25T18:00','checkoutMoi'=>'2098-01-25T20:00'], $assistantToken)[0] === 409, 'upcoming TA shift blocks time adjustment');
     check(httpMultipart('/api/academic/attendance/sessions/'.$taLogSession.'/material', [], ['file'=>['ta.pdf', $minimalPdf, 'application/pdf']], $assistantToken)[0] === 403, 'assistant forbidden from uploading session material');
 
+    check(http('/api/people/assistants/sessions/'.$taLogSession.'/suggest-comment', 'POST', ['hocVienId' => $student['id']], $assistantToken)[0] === 409, 'assistant must check in before AI comment suggestion');
     requestOk('/api/people/assistants/sessions/'.$taLogSession.'/checkin', 'POST', [], $assistantToken);
+    $taSuggest = requestOk('/api/people/assistants/sessions/'.$taLogSession.'/suggest-comment', 'POST', [
+        'hocVienId' => $student['id'], 'chuDe' => 'Ôn tập trợ giảng', 'trangThaiDiemDanh' => 'co_mat',
+        'diemBaiTapGiay' => 8.5, 'mucTiepThu' => 4, 'thaiDo' => 'tot', 'tone' => 'chuan', 'coBaiTapTruoc' => true,
+    ], $assistantToken);
+    check(!empty($taSuggest['nhanXetBuoiHoc']) && !empty($taSuggest['huongCaiThien']) && !empty($taSuggest['nhanXetBaiTap']), 'assistant AI comment suggestion works after check-in');
+    check(http('/api/people/assistants/sessions/'.$taLogSession.'/suggest-comment', 'POST', ['hocVienId' => $student['id']], $assistant2Token)[0] === 404, 'unassigned assistant cannot call AI comment suggestion');
     $taLogDetail = requestOk('/api/people/assistants/sessions/'.$taLogSession, 'GET', null, $assistantToken);
     check(($taLogDetail['quyenYeuCau']['coTheDoiLich'] ?? true) === false && ($taLogDetail['quyenYeuCau']['coTheChinhCong'] ?? true) === false, 'in-progress TA shift hides both requests');
     check(http('/api/people/assistants/requests', 'POST', ['loai'=>'doi_gio','buoiHocId'=>$taLogSession,'lyDo'=>'Đổi giờ lúc đang dạy','ngayMoi'=>'2098-01-26','gioBatDau'=>'18:00','gioKetThuc'=>'20:00'], $assistantToken)[0] === 409, 'in-progress TA shift blocks reschedule');
@@ -890,8 +906,14 @@ try {
         'hocViens' => [['hocVienId' => $student['id'], 'trangThaiDiemDanh' => 'co_mat', 'diemBaiTapGiay' => 9.0, 'nhanXetBuoiHoc' => 'Tiếp thu nhanh']],
     ];
     check(http('/api/people/tutors/me/sessions/'.$tutorSessionId.'/log', 'PUT', $tutorLogBody, $tutorToken)[0] === 409, 'tutor must check in before saving log');
+    check(http('/api/people/tutors/me/sessions/'.$tutorSessionId.'/suggest-comment', 'POST', ['hocVienId' => $student['id']], $tutorToken)[0] === 409, 'tutor must check in before AI comment suggestion');
     check(http('/api/people/tutors/me/sessions/'.$tutorSessionId.'/checkin', 'POST', ['checkinLuc' => '2000-01-01'], $tutorToken)[0] === 400, 'tutor checkin rejects client timestamp');
     $tutorClockIn = requestOk('/api/people/tutors/me/sessions/'.$tutorSessionId.'/checkin', 'POST', [], $tutorToken);
+    $tutSuggest = requestOk('/api/people/tutors/me/sessions/'.$tutorSessionId.'/suggest-comment', 'POST', [
+        'hocVienId' => $student['id'], 'chuDe' => 'Ôn tập chuyên đề kèm 1:1', 'trangThaiDiemDanh' => 'vang_co_phep', 'tone' => 'chi_tiet', 'coBaiTapTruoc' => true,
+    ], $tutorToken);
+    check(!empty($tutSuggest['nhanXetBuoiHoc']) && !empty($tutSuggest['huongCaiThien']) && $tutSuggest['nhanXetBaiTap'] === null, 'tutor AI comment suggestion handles absent student with null homework comment');
+    check(http('/api/people/tutors/me/sessions/'.$tutorSessionId.'/suggest-comment', 'POST', ['hocVienId' => $student['id']], $parentToken)[0] === 403, 'parent forbidden from tutor AI comment suggestion');
     check($tutorClockIn['checkinLuc'] !== null && $tutorClockIn['trangThai'] === 'dang_day', 'tutor checkin persists with server time');
     check(($tutorClockIn['quyenYeuCau']['coTheDoiLich'] ?? true) === false && ($tutorClockIn['quyenYeuCau']['coTheChinhCong'] ?? true) === false, 'in-progress tutor shift hides both requests');
     check(http('/api/people/tutors/me/requests', 'POST', ['loai' => 'dieu_chinh_cong', 'buoiHocId' => $tutorSessionId, 'lyDo' => 'Chỉnh công lúc đang kèm', 'checkinMoi' => $tutorDay1.'T18:00', 'checkoutMoi' => $tutorDay1.'T20:00'], $tutorToken)[0] === 409, 'in-progress tutor shift blocks time adjustment');

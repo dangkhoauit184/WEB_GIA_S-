@@ -88,6 +88,18 @@ final class AttendanceService
         return self::detail($id);
     }
 
+    public static function suggestComment(int $id, array $body): array
+    {
+        $actor = AttendanceFilter::teacher();
+        $session = AttendanceRepository::session($id, $actor['userId']);
+        self::writable($session);
+        if (!$session['checkin_luc']) {
+            throw new ApiException(409, 'Bạn cần check-in trước khi dùng gợi ý nhận xét.');
+        }
+        $students = AttendanceRepository::students($session);
+        return SessionCommentAdvisor::suggestForSession($session, $students, $body);
+    }
+
     public static function save(int $id, array $body): array
     {
         $actor = AttendanceFilter::teacher();

@@ -379,8 +379,8 @@ window.TeachingPortal = (() => {
         .join("");
     const select = (label, name, values, selected, extra = "") =>
       `<label>${label}<select aria-label="${escape(label)}" name="${name}" ${extra}>${options(values, selected)}</select></label>`;
-    const textarea = (label, name, value = "", maxlength = 10000) =>
-      `<label>${label}<textarea name="${name}" maxlength="${maxlength}" rows="2">${escape(value)}</textarea></label>`;
+    const textarea = (label, name, value = "", maxlength = 10000, rows = 2) =>
+      `<label>${label}<textarea name="${name}" maxlength="${maxlength}" rows="${rows}">${escape(value)}</textarea></label>`;
 
     function periodStatus(ym) {
       const [y, m] = String(ym || "").split("-").map(Number);
@@ -995,7 +995,7 @@ window.TeachingPortal = (() => {
             ${materialSummary(session)}
           </div>
         </div>
-        <div class="card"><h2>Điểm danh &amp; Nhận xét (${session.hocViens.length} học viên)</h2>
+        <div class="card"><div class="row-b tp-log-sec-head"><h2>Điểm danh &amp; Nhận xét (${session.hocViens.length} học viên)</h2>${writable && session.hocViens.length >= 2 ? '<button type="button" class="btn sm tp-ai-btn" data-action="suggest-all-comments">✨ Gợi ý cả lớp</button>' : ""}</div>
         ${prevList.length || savedHwId ? prevHomeworkBox : '<p class="tp-muted" style="margin:0 0 8px">Chưa có bài tập buổi trước để chấm điểm — vẫn có thể điểm danh và ghi nhận xét.</p>'}
         <div class="tp-students" style="margin-top:12px">${
           session.hocViens
@@ -1013,9 +1013,10 @@ window.TeachingPortal = (() => {
             ${select("Mức tiếp thu", "level-" + student.hocVienId, { "": "Chưa đánh giá", 1: "1 / 5", 2: "2 / 5", 3: "3 / 5", 4: "4 / 5", 5: "5 / 5" }, absent ? "" : student.mucTiepThu).replace("<select ", absent ? "<select disabled " : "<select ")}
             ${select("Thái độ", "attitude-" + student.hocVienId, { "": "Chưa đánh giá", tot: "Tốt", kha: "Khá", trung_binh: "Trung bình", can_cai_thien: "Cần cải thiện" }, absent ? "" : student.thaiDo).replace("<select ", absent ? "<select disabled " : "<select ")}
             <div class="full" data-absent-hint ${absent ? "" : "hidden"}><small class="tp-muted" style="color:var(--warn)">Vắng mặt — bỏ qua chấm điểm, tiếp thu và thái độ.</small></div>
+            ${writable ? `<div class="full tp-ai-bar" data-ai-bar="${student.hocVienId}"><div class="tp-ai-controls"><span class="tp-ai-label">✨ Trợ lý nhận xét</span><select class="tp-ai-tone" data-ai-tone="${student.hocVienId}" aria-label="Giọng văn gợi ý"><option value="chuan">Chuẩn mực</option><option value="khich_le">Khích lệ</option><option value="chi_tiet">Chi tiết</option></select><button type="button" class="btn sm tp-ai-btn" data-action="suggest-comment" data-id="${student.hocVienId}">Gợi ý nhận xét</button></div><span class="tp-ai-status" data-ai-status="${student.hocVienId}" hidden></span></div>` : ""}
             ${canGrade ? `<div class="full">${!gradeDisabled ? textarea("Nhận xét bài tập", "comment-" + student.hocVienId, student.nhanXetBaiTap || "", 255) : `<label>Nhận xét bài tập<textarea name="comment-${student.hocVienId}" rows="2" maxlength="255" disabled placeholder="Học viên vắng"></textarea></label>`}</div>` : ""}
-            ${textarea("Nhận xét buổi học", "note-" + student.hocVienId, student.nhanXetBuoiHoc || "")}
-            ${textarea("Hướng cải thiện", "improve-" + student.hocVienId, student.huongCaiThien || "")}
+            ${textarea("Nhận xét buổi học", "note-" + student.hocVienId, student.nhanXetBuoiHoc || "", 10000, 4)}
+            ${textarea("Hướng cải thiện", "improve-" + student.hocVienId, student.huongCaiThien || "", 10000, 4)}
           </div></div></details>`;
               },
             )
@@ -1816,6 +1817,50 @@ window.TeachingPortal = (() => {
           }
           return render();
         }
+        case "suggest-comment": {
+          const prevLabel = element.textContent;
+          element.textContent = "Đang tạo...";
+          try {
+            const res = await requestCommentSuggestion(Number(id));
+            if (res?.ok) {
+              toast(
+                res.source === "gemini"
+                  ? "Đã tạo gợi ý bằng Gemini AI — bạn có thể chỉnh sửa trước khi Lưu sổ."
+                  : "Đã tạo gợi ý nhận xét — bạn có thể chỉnh sửa trước khi Lưu sổ.",
+              );
+            }
+          } finally {
+            element.textContent = prevLabel;
+          }
+          return;
+        }
+        case "suggest-all-comments": {
+          const students = state.detail?.hocViens || [];
+          if (!students.length) return;
+          const prevLabel = element.textContent;
+          let okCount = 0;
+          let geminiCount = 0;
+          try {
+            for (let idx = 0; idx < students.length; idx++) {
+              element.textContent = `Đang gợi ý (${idx + 1}/${students.length})...`;
+              const res = await requestCommentSuggestion(Number(students[idx].hocVienId));
+              if (res?.ok) {
+                okCount++;
+                if (res.source === "gemini") geminiCount++;
+              }
+            }
+            if (okCount > 0) {
+              toast(
+                geminiCount > 0
+                  ? `Đã tạo gợi ý Gemini AI cho ${okCount}/${students.length} học viên.`
+                  : `Đã tạo gợi ý nhận xét cho ${okCount}/${students.length} học viên.`,
+              );
+            }
+          } finally {
+            element.textContent = prevLabel;
+          }
+          return;
+        }
         case "checkin":
         case "checkout":
           if (action === "checkout" && !window.confirm(text.checkoutConfirm))
@@ -1873,6 +1918,86 @@ window.TeachingPortal = (() => {
         default:
           return;
       }
+    }
+
+    async function requestCommentSuggestion(studentId) {
+      const form = document.getElementById(`${p}-log-form`);
+      if (!form || !state.sessionId) return { ok: false };
+      const studentEl = form.querySelector(`details.tp-student[data-student="${studentId}"]`);
+      if (!studentEl) return { ok: false };
+
+      const attEl = studentEl.querySelector(`[name="attendance-${studentId}"]`);
+      const scoreEl = studentEl.querySelector(`[name="score-${studentId}"]`);
+      const levelEl = studentEl.querySelector(`[name="level-${studentId}"]`);
+      const attitudeEl = studentEl.querySelector(`[name="attitude-${studentId}"]`);
+      const toneEl = studentEl.querySelector(`[data-ai-tone="${studentId}"]`);
+      const statusEl = studentEl.querySelector(`[data-ai-status="${studentId}"]`);
+
+      const att = attEl?.value || "";
+      const absent = isAbsentStatus(att);
+      const canGrade = form.dataset.canGrade === "1";
+
+      let score = null;
+      if (!absent && canGrade && scoreEl && !scoreEl.disabled && scoreEl.value !== "") {
+        score = Number(scoreEl.value);
+        if (Number.isNaN(score) || score < 0 || score > 10) {
+          toast("Điểm bài tập phải nằm trong khoảng 0 đến 10.");
+          return { ok: false };
+        }
+      }
+
+      const payload = {
+        hocVienId: Number(studentId),
+        chuDe: form.elements.chuDe?.value?.trim() || null,
+        noiDung: form.elements.noiDung?.value?.trim() || null,
+        trangThaiDiemDanh: att || null,
+        diemBaiTapGiay: score,
+        mucTiepThu: !absent && levelEl && !levelEl.disabled && levelEl.value !== "" ? Number(levelEl.value) : null,
+        thaiDo: !absent && attitudeEl && !attitudeEl.disabled && attitudeEl.value !== "" ? attitudeEl.value : null,
+        tone: toneEl?.value || "chuan",
+        coBaiTapTruoc: canGrade,
+      };
+
+      const data = await api(`${ep.sessions}/${state.sessionId}/suggest-comment`, "post", payload);
+      studentEl.open = true;
+
+      const noteEl = studentEl.querySelector(`[name="note-${studentId}"]`);
+      const improveEl = studentEl.querySelector(`[name="improve-${studentId}"]`);
+      const commentEl = studentEl.querySelector(`[name="comment-${studentId}"]`);
+      const touched = [];
+
+      if (noteEl && data.nhanXetBuoiHoc) {
+        noteEl.value = data.nhanXetBuoiHoc;
+        touched.push(noteEl);
+      }
+      if (improveEl && data.huongCaiThien) {
+        improveEl.value = data.huongCaiThien;
+        touched.push(improveEl);
+      }
+      if (commentEl && !commentEl.disabled && data.nhanXetBaiTap) {
+        commentEl.value = data.nhanXetBaiTap;
+        touched.push(commentEl);
+      }
+
+      touched.forEach((fieldEl) => {
+        fieldEl.classList.remove("tp-ai-flash");
+        void fieldEl.offsetWidth;
+        fieldEl.classList.add("tp-ai-flash");
+      });
+      state.dirty = true;
+
+      if (statusEl) {
+        const delta = data.contextUsed?.chenhLechDiem;
+        const deltaText =
+          typeof delta === "number" && delta !== 0
+            ? ` · ${delta > 0 ? "+" : ""}${delta}đ so với buổi trước`
+            : "";
+        const sourceLabel = data.source === "gemini" ? "Gemini AI" : "Gợi ý thông minh";
+        statusEl.innerHTML = `<span class="tag ${data.source === "gemini" ? "ok" : "i"}">${escape(sourceLabel + deltaText)}</span>`;
+        statusEl.hidden = false;
+      }
+
+      return { ok: true, source: data.source || "smart_template" };
     }
 
     function updatePickedFileLabel(target) {
@@ -2014,7 +2139,7 @@ window.TeachingPortal = (() => {
         event.target.matches("[data-time24],input[type=date]")
       )
         validateTimeFields(event.target.form);
-      if (event.target.closest(`#${p}-log-form`)) {
+      if (event.target.closest(`#${p}-log-form`) && !event.target.matches("[data-ai-tone]")) {
         state.dirty = true;
         if (name && (name.startsWith("attendance-") || name.startsWith("score-"))) {
           syncStudentAttendanceRow(event.target.closest("details.tp-student"));
@@ -2110,7 +2235,7 @@ window.TeachingPortal = (() => {
         event.target.matches("[data-time24],input[type=date]")
       )
         validateTimeFields(event.target.form);
-      if (event.target.closest(`#${p}-log-form`)) {
+      if (event.target.closest(`#${p}-log-form`) && !event.target.matches("[data-ai-tone]")) {
         state.dirty = true;
         if (name && (name.startsWith("attendance-") || name.startsWith("score-"))) {
           syncStudentAttendanceRow(event.target.closest("details.tp-student"));

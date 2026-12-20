@@ -1,7 +1,7 @@
 <?php
 namespace App\Modules\People\Features\Assistants;
 
-use App\Modules\Academic\Features\Attendance\{SessionMaterialService, ShiftRequestPolicy};
+use App\Modules\Academic\Features\Attendance\{SessionCommentAdvisor, SessionMaterialService, ShiftRequestPolicy};
 use App\Shared\{ApiException, Input, Store};
 use App\Modules\People\Features\Teachers\{TeachersRepository, TeachersService, TeachersValidator};
 
@@ -83,6 +83,18 @@ final class AssistantsService
         });
 
         return self::detail($id);
+    }
+
+    public static function suggestComment(int $id, array $body): array
+    {
+        $actor = AssistantsFilter::assistant();
+        $session = AssistantsRepository::session($id, $actor['userId']);
+        self::writable($session);
+        if (!$session['checkin_luc']) {
+            throw new ApiException(409, 'Bạn cần check-in trước khi dùng gợi ý nhận xét.');
+        }
+        $students = AssistantsRepository::students($session);
+        return SessionCommentAdvisor::suggestForSession($session, $students, $body);
     }
 
     public static function saveLog(int $id, array $body): array

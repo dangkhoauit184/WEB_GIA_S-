@@ -8,6 +8,7 @@ final class AttendanceController extends \App\Shared\ApiController
     public function checkin($id) { return $this->respond(fn()=>AttendanceService::clock((int)$id, 'in', $this->input())); }
     public function checkout($id) { return $this->respond(fn()=>AttendanceService::clock((int)$id, 'out', $this->input())); }
     public function save($id) { return $this->respond(fn()=>AttendanceService::save((int)$id, $this->input())); }
+    public function suggestComment($id) { return $this->respond(fn()=>AttendanceService::suggestComment((int)$id, $this->input())); }
     public function uploadMaterial($id)
     {
         return $this->respond(function () use ($id) {

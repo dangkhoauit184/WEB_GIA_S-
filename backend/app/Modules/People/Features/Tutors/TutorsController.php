@@ -31,6 +31,11 @@ final class TutorsController extends \App\Modules\People\Features\Teachers\Teach
         return $this->respond(fn() => TutorsService::saveLog((int)$id, $this->input()));
     }
 
+    public function suggestComment($id)
+    {
+        return $this->respond(fn() => TutorsService::suggestComment((int)$id, $this->input()));
+    }
+
     public function uploadMaterial($id)
     {
         return $this->respond(function () use ($id) {
