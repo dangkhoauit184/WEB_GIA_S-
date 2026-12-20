@@ -1,7 +1,7 @@
 <?php
 namespace App\Modules\People\Features\Parents;
 
-use App\Shared\{Access, Store};
+use App\Shared\{Access, ApiException, Store};
 
 final class ParentsRepository
 {
@@ -41,9 +41,23 @@ final class ParentsRepository
             WHERE hv.phu_huynh_user_id=? AND hv.deleted_at IS NULL'.$scope.' ORDER BY hv.id',[$id]);
     }
 
+    private static function assertUniqueFields(array $data, int $excludeUserId=0): void
+    {
+        if (!empty($data['username']) && Store::one('SELECT account_id FROM account WHERE username=? FOR UPDATE',[$data['username']])) {
+            throw new ApiException(409,'Tên đăng nhập này đã được sử dụng. Vui lòng chọn tên khác.','USERNAME_EXISTS');
+        }
+        if (!empty($data['email']) && Store::one('SELECT user_id FROM users WHERE email=? AND user_id<>? FOR UPDATE',[$data['email'],$excludeUserId])) {
+            throw new ApiException(409,'Địa chỉ Email này đã được sử dụng bởi hồ sơ khác.','EMAIL_EXISTS');
+        }
+        if (!empty($data['sdt']) && Store::one('SELECT user_id FROM users WHERE sdt=? AND user_id<>? FOR UPDATE',[$data['sdt'],$excludeUserId])) {
+            throw new ApiException(409,'Số điện thoại này đã được sử dụng bởi hồ sơ khác.','PHONE_EXISTS');
+        }
+    }
+
     public static function create(array $data, int $actor): int
     {
         return Store::transaction(function() use($data,$actor) {
+            self::assertUniqueFields($data);
             $values=[];
             foreach(self::FIELDS as $key=>$column) $values[$column]=$data[$key];
             $id=Store::insert('users',$values);
@@ -59,7 +73,11 @@ final class ParentsRepository
 
     public static function update(int $id,array $data): void
     {
-        Store::update('users','user_id',$id,$data,self::FIELDS,'AND is_deleted=0');
+        Store::transaction(function() use($id,$data) {
+            Store::one('SELECT user_id FROM users WHERE user_id=? AND is_deleted=0 FOR UPDATE',[$id]);
+            self::assertUniqueFields($data,$id);
+            Store::update('users','user_id',$id,$data,self::FIELDS,'AND is_deleted=0');
+        });
     }
 
     public static function publicLanding(): array
@@ -198,7 +216,7 @@ final class ParentsRepository
                 LEFT JOIN khoa_hoc k ON k.id=l.khoa_hoc_id
                 LEFT JOIN mon_hoc m ON m.id=l.mon_hoc_id
                 JOIN buoi_hoc b ON b.lop_id=l.id
-                LEFT JOIN co_so cs ON cs.id=b.co_so_id
+                LEFT JOIN co_so cs ON cs.id = CASE WHEN LOWER(TRIM(COALESCE(b.phong_hoc, ''))) IN ('online', 'google meet', 'tại nhà học viên') THEN NULL ELSE COALESCE(b.co_so_id, l.co_so_id) END
                 LEFT JOIN bai_tap bt ON bt.id=(SELECT MAX(hw.id) FROM bai_tap hw WHERE hw.buoi_hoc_id=b.id)
                 LEFT JOIN nhan_su_chuyen_mon ns ON ns.id=l.nguoi_day_chinh_id
                 LEFT JOIN users u_gv ON u_gv.user_id=COALESCE((SELECT pc.user_id FROM phan_cong_buoi_hoc pc
@@ -216,9 +234,20 @@ final class ParentsRepository
                 'doi' => 'Đã dời lịch',
             ];
             $schedules[$sid] = array_map(static function (array $r) use ($statusMap): array {
-                $room = $r['hinhThuc'] === 'online'
-                    ? 'Online' . ($r['phongHoc'] ? ' (' . $r['phongHoc'] . ')' : '')
-                    : 'Offline' . ($r['phongHoc'] ? ' - ' . $r['phongHoc'] : '');
+                $rawRoom = trim((string)($r['phongHoc'] ?? ''));
+                $lowerRoom = mb_strtolower($rawRoom);
+                $isVirtual = in_array($lowerRoom, ['online', 'google meet'], true);
+                $isHome = $lowerRoom === 'tại nhà học viên';
+                $isOnline = $isVirtual || ($r['hinhThuc'] === 'online' && empty($r['tenCoSo']) && $rawRoom === '');
+                if ($isOnline) {
+                    $place = 'Online' . ($rawRoom !== '' && !$isVirtual ? ' (' . $rawRoom . ')' : '');
+                } elseif ($isHome) {
+                    $place = 'Offline · Tại nhà học viên';
+                } elseif (!empty($r['tenCoSo'])) {
+                    $place = $r['tenCoSo'] . ($rawRoom !== '' ? ' · ' . $rawRoom : '');
+                } else {
+                    $place = 'Offline' . ($rawRoom !== '' ? ' - ' . $rawRoom : ' · Tại nhà học viên');
+                }
                 $material = \App\Modules\Academic\Features\Attendance\SessionMaterialService::describe(
                     ['id' => (int)$r['buoiHocId'], 'file_bai_giang_url' => $r['fileBaiGiangUrl']],
                     $r['baiTapId'] ? ['id' => (int)$r['baiTapId'], 'tieu_de' => $r['baiTap'], 'noi_dung' => $r['ghiChuTaiLieu'], 'file_de_bai_url' => $r['fileUrl']] : null
@@ -240,7 +269,7 @@ final class ParentsRepository
                     'date' => date('d/m/Y', strtotime((string)$r['ngay'])),
                     'time' => substr((string)$r['gioBatDau'], 0, 5) . ' - ' . substr((string)$r['gioKetThuc'], 0, 5),
                     'course' => $r['tenKhoaHoc'] ?: $r['tenLop'],
-                    'room' => $r['tenCoSo'] ? $r['tenCoSo'].' · '.$room : $room,
+                    'room' => $place,
                     'teacher' => $r['tenNguoiDay'] ?: 'Giáo viên trung tâm',
                     'status' => $statusMap[$r['trangThai']] ?? $r['trangThai'],
                     'canLeave' => $r['trangThai'] === 'du_kien' && strtotime($r['ngay'].' '.$r['gioBatDau']) > time(),

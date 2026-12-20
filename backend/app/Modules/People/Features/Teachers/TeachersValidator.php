@@ -25,14 +25,25 @@ final class TeachersValidator
         $data=Input::validate($input,$rules,$create);
         if ($create) Input::credentials($data);
         if (isset($data['monDays'])) {
+            $seenSubjects=[];
             foreach ($data['monDays'] as &$item) {
                 if (!is_array($item)) Input::fail('monDays');
                 $item=Input::validate($item,['monHocId'=>['id',true],'capLopTu'=>['id',true],
                     'capLopDen'=>['id',true],'hocPhiBuoiDeXuat'=>['number',false,0]]);
                 if ($item['capLopDen']<$item['capLopTu']) Input::fail('capLopDen');
+                $subKey=$item['monHocId'].':'.$item['capLopTu'];
+                if (isset($seenSubjects[$subKey])) {
+                    throw new \App\Shared\ApiException(400, 'Môn dạy và khối lớp bắt đầu bị trùng lặp trong danh sách chuyên môn.');
+                }
+                $seenSubjects[$subKey]=true;
             }
+            unset($item);
         }
-        if (isset($data['khuVucIds'])) foreach ($data['khuVucIds'] as &$id) $id=Input::validate(['id'=>$id],['id'=>['id',true]])['id'];
+        if (isset($data['khuVucIds'])) {
+            foreach ($data['khuVucIds'] as &$id) $id=Input::validate(['id'=>$id],['id'=>['id',true]])['id'];
+            unset($id);
+            $data['khuVucIds']=array_values(array_unique($data['khuVucIds']));
+        }
         if (isset($data['lichRanhs'])) {
             foreach ($data['lichRanhs'] as $index=>&$item) {
                 if (!is_array($item)) Input::fail('lichRanhs');
@@ -40,6 +51,16 @@ final class TeachersValidator
                 if ($item['thu']<2 || $item['thu']>8) Input::fail('thu');
                 if ($item['gioKetThuc']<=$item['gioBatDau']) {
                     throw new \App\Shared\ApiException(400, 'Khung giờ '.($index+1).' cần có giờ kết thúc sau giờ bắt đầu.');
+                }
+            }
+            unset($item);
+            $weekdayNames=[2=>'Thứ 2',3=>'Thứ 3',4=>'Thứ 4',5=>'Thứ 5',6=>'Thứ 6',7=>'Thứ 7',8=>'Chủ nhật'];
+            foreach ($data['lichRanhs'] as $i=>$slot) {
+                foreach (array_slice($data['lichRanhs'], $i + 1) as $other) {
+                    if ($slot['thu']===$other['thu'] && $slot['gioBatDau']<$other['gioKetThuc'] && $slot['gioKetThuc']>$other['gioBatDau']) {
+                        $dayLabel=$weekdayNames[$slot['thu']] ?? ('Thứ '.$slot['thu']);
+                        throw new \App\Shared\ApiException(400, 'Các khung giờ rảnh đang trùng nhau ('.$dayLabel.').');
+                    }
                 }
             }
         }

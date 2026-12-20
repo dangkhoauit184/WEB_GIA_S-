@@ -49,6 +49,32 @@ final class ShiftRequestPolicy
         $hasCheckout = !empty($session['checkout_luc']);
         $startAt = (string)($session['ngay'] ?? '') . ' ' . (string)($session['gio_bat_dau'] ?? '00:00:00');
         $endAt = (string)($session['ngay'] ?? '') . ' ' . (string)($session['gio_ket_thuc'] ?? '00:00:00');
+        $periodLocked = isset($session['ky_cong']) && $session['ky_cong'] !== 'mo';
+
+        if ($periodLocked) {
+            if ($hasCheckin && !$hasCheckout) {
+                return [
+                    'trang_thai_ca' => self::PHASE_IN_PROGRESS,
+                    'co_the_doi_lich' => false,
+                    'co_the_chinh_cong' => false,
+                    'ly_do_khoa' => 'Kỳ công tháng này đã chốt/khóa và ca học chưa hoàn tất Check-out. Vui lòng liên hệ Admin để kiểm tra kỳ công.',
+                ];
+            }
+            if (($hasCheckin && $hasCheckout) || ($expectedRole !== 'tro_giang' && $sessionStatus === 'da_day') || $startAt <= $serverNow) {
+                return [
+                    'trang_thai_ca' => self::PHASE_COMPLETED,
+                    'co_the_doi_lich' => false,
+                    'co_the_chinh_cong' => true,
+                    'ly_do_khoa' => 'Kỳ công tháng này đã chốt/khóa nên không thể Check-in/Check-out trực tiếp. Nếu cần bổ sung hoặc điều chỉnh công, vui lòng gửi Yêu cầu chỉnh công để Admin xem xét.',
+                ];
+            }
+            return [
+                'trang_thai_ca' => self::PHASE_UPCOMING,
+                'co_the_doi_lich' => false,
+                'co_the_chinh_cong' => false,
+                'ly_do_khoa' => 'Kỳ công tháng này đã chốt/khóa nên tạm khóa thao tác Check-in và đổi lịch. Vui lòng liên hệ Admin nếu cần mở khóa kỳ công.',
+            ];
+        }
 
         // Checked-in but not yet checked-out => session in progress: hide & block BOTH request types.
         if ($hasCheckin && !$hasCheckout) {
@@ -106,6 +132,9 @@ final class ShiftRequestPolicy
 
         if ($requestKind === 'reschedule') {
             if (!$caps['co_the_doi_lich']) {
+                if (isset($session['ky_cong']) && $session['ky_cong'] !== 'mo') {
+                    throw new ApiException(409, 'Kỳ công tháng này đã khóa, không thể gửi yêu cầu đổi lịch hoặc xin nghỉ.');
+                }
                 if ($caps['trang_thai_ca'] === self::PHASE_IN_PROGRESS) {
                     throw new ApiException(409, 'Ca học đang diễn ra, không thể gửi yêu cầu đổi lịch hoặc xin nghỉ.');
                 }

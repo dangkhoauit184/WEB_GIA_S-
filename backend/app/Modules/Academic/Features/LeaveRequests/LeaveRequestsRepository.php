@@ -58,6 +58,25 @@ final class LeaveRequestsRepository
                     if ($beforeSession['trang_thai'] !== 'du_kien') {
                         throw new ApiException(409, 'Ca học không còn ở trạng thái dự kiến nên không thể tự động áp dụng lịch đổi.');
                     }
+                    $now = Store::one('SELECT NOW() AS now')['now'];
+                    if ($proposal['ngay'].' '.$proposal['gioBatDau'] <= $now) {
+                        throw new ApiException(
+                            409,
+                            'Khung giờ đề xuất đổi lịch ('.date('d/m/Y', strtotime($proposal['ngay'])).' '.substr($proposal['gioBatDau'], 0, 5).') đã qua thời điểm hiện tại. Vui lòng từ chối đơn để người dạy gửi lại khung giờ mới.'
+                        );
+                    }
+                    $sameClassConflict = Store::one(
+                        "SELECT id, gio_bat_dau, gio_ket_thuc FROM buoi_hoc
+                         WHERE lop_id=? AND id<>? AND ngay=? AND trang_thai NOT IN ('huy','doi')
+                           AND gio_bat_dau<? AND gio_ket_thuc>? LIMIT 1",
+                        [(int)$beforeSession['lop_id'], $sessionId, $proposal['ngay'], $proposal['gioKetThuc'], $proposal['gioBatDau']]
+                    );
+                    if ($sameClassConflict) {
+                        throw new ApiException(
+                            409,
+                            'Lớp học đã có ca khác trùng khung giờ đề xuất ('.date('d/m/Y', strtotime($proposal['ngay'])).' '.substr((string)$sameClassConflict['gio_bat_dau'], 0, 5).'–'.substr((string)$sameClassConflict['gio_ket_thuc'], 0, 5).').'
+                        );
+                    }
                     $assignments = Store::rows("SELECT id,user_id,vai_tro,checkin_luc,bang_cong_id FROM phan_cong_buoi_hoc
                         WHERE buoi_hoc_id=? AND trang_thai<>'da_go' ORDER BY user_id FOR UPDATE", [$sessionId]);
                     foreach ($assignments as $pc) {

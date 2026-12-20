@@ -44,7 +44,14 @@
 .tp-website {
   text-decoration: none;
 }
-.tp-portal .main-wrap {
+.tp-portal,
+.tp-portal .app,
+.tp-portal .main-wrap,
+.tp-portal .main,
+.tp-portal .card,
+.tp-portal .cal-shell,
+.tp-portal .tp-session-banner {
+  max-width: 100%;
   min-width: 0;
 }
 .tp-portal .main {
@@ -415,12 +422,16 @@
 .tp-menu {
   display: none;
 }
+.tp-portal .tp-grid > * {
+  min-width: 0;
+  max-width: 100%;
+}
 @media (max-width: 1100px) {
   .tp-portal .tp-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .tp-portal .tp-stats {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 800px) {
@@ -451,14 +462,29 @@
     z-index: 25;
   }
   .tp-portal .main {
-    padding: 20px 16px;
+    padding: 18px 14px;
   }
   .tp-portal .pg-head {
     flex-wrap: wrap;
     gap: 12px;
   }
   .tp-portal .topbar {
-    padding: 12px 16px;
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .tp-portal .top-l,
+  .tp-portal .top-r {
+    min-width: 0;
+    gap: 6px;
+  }
+  .tp-portal .cal-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .tp-portal .tp-session-banner {
+    padding: 18px 16px;
+    overflow-wrap: anywhere;
   }
   .tp-date,
   .tp-portal .top-r .perm {
@@ -472,14 +498,25 @@
   }
 }
 @media (max-width: 450px) {
+  .tp-portal .tp-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
   .tp-stat {
     padding: 12px;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .tp-stat strong {
     font-size: 22px;
   }
   .tp-website {
+    padding: 5px 8px;
     font-size: 11px;
+    white-space: nowrap;
+  }
+  .tp-calendar-period input {
+    width: 136px !important;
   }
   .tp-dialog-body {
     padding: 16px;

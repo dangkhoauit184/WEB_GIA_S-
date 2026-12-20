@@ -24,12 +24,20 @@
     <div class="ec-pane intake-step" id="istep1" style="display:none">
       <div class="g3">
         <div class="card" style="box-shadow:none;background:var(--g50)">
-          <h2 style="margin:0 0 10px">Tiêu chí lọc</h2>
+          <h2 style="margin:0 0 10px">Chọn yêu cầu cần ghép</h2>
           <label>Yêu cầu học viên</label>
           <select id="matchReqSel" data-on-change="run-match"><option value="">Chọn yêu cầu học</option></select>
-          <label>Khu vực</label><input id="matchRegion" readonly>
-          <label>Ngân sách dự kiến</label>
-          <input id="budgetSel" readonly>
+          <div class="ec-info-box" style="margin-top:12px;padding:10px 12px;background:#fff;border:1px solid var(--g200);border-radius:var(--rs)">
+            <small style="display:block;font-weight:700;color:var(--g500);text-transform:uppercase;letter-spacing:.03em;margin-bottom:6px">Thông tin từ Bước 1 (chỉ xem)</small>
+            <div style="display:flex;justify-content:space-between;gap:8px;font-size:12.5px;padding:4px 0;border-bottom:1px dashed var(--g200)">
+              <span style="color:var(--g600)">Khu vực:</span>
+              <b id="matchRegion" style="text-align:right;color:var(--g800)">—</b>
+            </div>
+            <div style="display:flex;justify-content:space-between;gap:8px;font-size:12.5px;padding:4px 0 0">
+              <span style="color:var(--g600)">Ngân sách dự kiến:</span>
+              <b id="budgetSel" style="text-align:right;color:var(--g800)">—</b>
+            </div>
+          </div>
           <button type="button" class="btn p sm" style="width:100%;justify-content:center;margin-top:14px" data-act="run-match">Tìm lại ứng viên</button>
         </div>
         <div>

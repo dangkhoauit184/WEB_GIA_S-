@@ -29,6 +29,15 @@ final class StaffRepository
     {
         return Store::transaction(function() use($data,$actor) {
             PermissionsRepository::lockAdministrator($actor);
+            if(Store::one('SELECT account_id FROM account WHERE username=? FOR UPDATE',[$data['username']])) {
+                throw new ApiException(409,'Tên đăng nhập này đã được sử dụng. Vui lòng chọn tên khác.','USERNAME_EXISTS');
+            }
+            if(!empty($data['email']) && Store::one('SELECT user_id FROM users WHERE email=? FOR UPDATE',[$data['email']])) {
+                throw new ApiException(409,'Địa chỉ Email này đã được sử dụng bởi hồ sơ khác.','EMAIL_EXISTS');
+            }
+            if(!empty($data['sdt']) && Store::one('SELECT user_id FROM users WHERE sdt=? FOR UPDATE',[$data['sdt']])) {
+                throw new ApiException(409,'Số điện thoại này đã được sử dụng bởi hồ sơ khác.','PHONE_EXISTS');
+            }
             $userId=Store::insert('users',['hoten'=>$data['hoTen'],'email'=>$data['email'],'sdt'=>$data['sdt']]);
             $professional=in_array($data['role'],['giao_vien','gia_su','tro_giang'],true);
             $groupName=$professional?($data['role']==='tro_giang'?'TroGiang':'GiangVien'):$data['role'];

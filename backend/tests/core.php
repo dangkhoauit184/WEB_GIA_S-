@@ -35,6 +35,32 @@ try {
         check($error->status===400 && str_contains($error->getMessage(),'Khung giờ 1') && str_contains($error->getMessage(),'kết thúc'),
             'availability range error identifies the row in Vietnamese');
     }
+    try {
+        TeachersValidator::validate(['lichRanhs'=>[
+            ['thu'=>2,'gioBatDau'=>'18:00','gioKetThuc'=>'20:00'],
+            ['thu'=>2,'gioBatDau'=>'18:00','gioKetThuc'=>'20:00'],
+        ]],false);
+        check(false,'duplicate availability slot on profile update must fail');
+    } catch(ApiException $error) {
+        check($error->status===400 && str_contains($error->getMessage(),'trùng'),'duplicate availability slot rejected on profile update');
+    }
+    try {
+        TeachersValidator::validate(['maNs'=>'NS-OV','hoTen'=>'A','email'=>'a@example.com','lichRanhs'=>[
+            ['thu'=>3,'gioBatDau'=>'18:00','gioKetThuc'=>'20:00'],
+            ['thu'=>3,'gioBatDau'=>'19:00','gioKetThuc'=>'21:00'],
+        ]],true);
+        check(false,'overlapping availability slot on create must fail');
+    } catch(ApiException $error) {
+        check($error->status===400 && str_contains($error->getMessage(),'trùng'),'overlapping availability slot rejected on teacher create');
+    }
+    check(count(TeachersValidator::validate(['lichRanhs'=>[
+        ['thu'=>2,'gioBatDau'=>'16:00','gioKetThuc'=>'18:00'],
+        ['thu'=>2,'gioBatDau'=>'18:00','gioKetThuc'=>'20:00'],
+    ]],false)['lichRanhs'])===2,'adjacent non-overlapping availability slots allowed');
+    rejects(fn()=>AuthValidator::register(['hoTen'=>'PH Test','sdt'=>'0901234567','username'=>'ph_test','password'=>'Pass@123','confirmPassword'=>'Pass@123']),'parent registration requires real email');
+    $regValid=AuthValidator::register(['hoTen'=>'PH Test','sdt'=>'0901234567','email'=>'PH.Test@Gmail.com','username'=>'ph_test','password'=>'Pass@123','confirmPassword'=>'Pass@123']);
+    check($regValid['email']==='ph.test@gmail.com' && !str_ends_with($regValid['email'],'@phuhuynh.educenter.local'),'parent registration normalizes real email');
+    check(\App\Modules\Administration\Features\Catalog\RoomCatalog::isVirtualRoom('Tại nhà học viên')===true,'student home marker excluded from physical room catalog');
     rejects(fn()=>SchedulingValidator::weekly(['lopId'=>1,'thu'=>9,'gioBatDau'=>'18:00','gioKetThuc'=>'20:00','hieuLucTu'=>'2026-11-01']),'invalid weekday');
     rejects(fn()=>SchedulingValidator::weekly(['lopId'=>1,'thu'=>3,'gioBatDau'=>'21:00','gioKetThuc'=>'20:00','hieuLucTu'=>'2026-11-01']),'inverted time');
     rejects(fn()=>SchedulingValidator::generate(['lopId'=>1,'tuNgay'=>'2026-12-01','denNgay'=>'2026-11-01']),'inverted generation range');
@@ -75,6 +101,12 @@ try {
     $logInput['hocViens'][]=$logInput['hocViens'][0];
     rejects(fn()=>AttendanceValidator::log($logInput),'duplicate student in teacher log refused');
     rejects(fn()=>AttendanceValidator::log(['revision'=>'v1','chuDe'=>'Bài học','baiTap'=>['tieuDe'=>'Giao mới'],'hocViens'=>[['hocVienId'=>1,'trangThaiDiemDanh'=>'co_mat']]]),'teacher log refuses creating new homework');
+    // TV2-GV 2.2a: Absent students (vang_co_phep / vang_khong_phep) cannot receive homework score, comprehension level, or attitude rating
+    rejects(fn()=>AttendanceValidator::log(['revision'=>'v1','chuDe'=>'Bài học','hocViens'=>[['hocVienId'=>1,'trangThaiDiemDanh'=>'vang_khong_phep','diemBaiTapGiay'=>8]]]),'absent student cannot be graded on homework in teacher/tutor log');
+    rejects(fn()=>AttendanceValidator::log(['revision'=>'v1','chuDe'=>'Bài học','hocViens'=>[['hocVienId'=>1,'trangThaiDiemDanh'=>'vang_co_phep','mucTiepThu'=>4]]]),'absent student cannot receive comprehension score in teacher/tutor log');
+    rejects(fn()=>AttendanceValidator::log(['revision'=>'v1','chuDe'=>'Bài học','hocViens'=>[['hocVienId'=>1,'trangThaiDiemDanh'=>'vang_khong_phep','thaiDo'=>'tot']]]),'absent student cannot receive attitude evaluation in teacher/tutor log');
+    rejects(fn()=>\App\Modules\People\Features\Assistants\AssistantsValidator::log(['revision'=>'v1','chuDe'=>'Bài học','hocViens'=>[['hocVienId'=>1,'trangThaiDiemDanh'=>'vang_khong_phep','diemBaiTapGiay'=>7]]]),'absent student cannot be graded in assistant log');
+    check(AttendanceValidator::log(['revision'=>'v1','chuDe'=>'Bài học','hocViens'=>[['hocVienId'=>1,'trangThaiDiemDanh'=>'vang_khong_phep','nhanXetBuoiHoc'=>'Nghỉ chưa báo trước']]])['hocViens'][0]['trangThaiDiemDanh']==='vang_khong_phep','absent student allows attendance note without grading');
     // ShiftRequestPolicy state machine unit checks
     $now = '2026-11-23 19:45:00';
     $capUp = \App\Modules\Academic\Features\Attendance\ShiftRequestPolicy::capabilities([
@@ -102,6 +134,20 @@ try {
         'ngay'=>'2026-11-24','gio_bat_dau'=>'18:00:00','gio_ket_thuc'=>'20:00:00','checkin_luc'=>null,'checkout_luc'=>null
     ], $now, 'day_chinh');
     check($capCancel['co_the_doi_lich']===false && $capCancel['co_the_chinh_cong']===false,'cancelled shift hides both requests');
+    $capClosedFuture = \App\Modules\Academic\Features\Attendance\ShiftRequestPolicy::capabilities([
+        'vai_tro'=>'day_chinh','phan_cong_trang_thai'=>'da_phan_cong','trang_thai'=>'du_kien','ky_cong'=>'da_chot',
+        'ngay'=>'2026-11-24','gio_bat_dau'=>'18:00:00','gio_ket_thuc'=>'20:00:00','checkin_luc'=>null,'checkout_luc'=>null
+    ], $now, 'day_chinh');
+    check($capClosedFuture['co_the_doi_lich']===false && $capClosedFuture['co_the_chinh_cong']===false && str_contains(mb_strtolower((string)$capClosedFuture['ly_do_khoa']),'kỳ công'),
+        'closed payroll period locks reschedule on upcoming shift with clear explanation');
+    $capClosedInWindow = \App\Modules\Academic\Features\Attendance\ShiftRequestPolicy::capabilities([
+        'vai_tro'=>'day_chinh','phan_cong_trang_thai'=>'da_phan_cong','trang_thai'=>'du_kien','ky_cong'=>'da_chot',
+        'ngay'=>'2026-11-23','gio_bat_dau'=>'18:00:00','gio_ket_thuc'=>'20:00:00','checkin_luc'=>null,'checkout_luc'=>null
+    ], $now, 'day_chinh');
+    check($capClosedInWindow['co_the_doi_lich']===false && $capClosedInWindow['co_the_chinh_cong']===true
+        && !str_contains((string)$capClosedInWindow['ly_do_khoa'],'Vui lòng thực hiện Check-in trực tiếp')
+        && str_contains(mb_strtolower((string)$capClosedInWindow['ly_do_khoa']),'kỳ công'),
+        'closed payroll period never tells tutor to Check-in directly and allows adjustment request');
     foreach([1644=>[400,'BUSINESS_RULE_VIOLATION'],1062=>[409,'DUPLICATE_ENTRY'],1452=>[400,'DATA_CONSTRAINT_ERROR']] as $number=>[$status,$code]) {
         $response=ApiController::error(new \RuntimeException('test',$number));
         check($response->getStatusCode()===$status && json_decode($response->getBody(),true)['code']===$code,'SQL error mapping '.$number);
@@ -164,7 +210,7 @@ try {
         [$status,,$html]=http('/');
         check($status===200 && str_contains($html,'EduCenter'),'public MVC page');
         [$status,,$html]=http('/login');
-        check($status===200 && str_contains($html,'id="loginForm"') && str_contains($html,'id="googleBtnContainer"') && str_contains($html,'id="rememberMe"'),'shared login page includes Google and rememberMe');
+        check($status===200 && str_contains($html,'id="loginForm"') && str_contains($html,'id="googleBtnContainer"') && str_contains($html,'id="rememberMe"') && str_contains($html,'id="regEmail"'),'shared login page includes Google, rememberMe, and regEmail');
         // P2.3 Static asset ETag & 304 Not Modified without no-store
         [$assetStatus,,,$assetHeaders]=http('/frontend/src/config/app.config.js');
         $etagHeader=''; $cacheHeader='';

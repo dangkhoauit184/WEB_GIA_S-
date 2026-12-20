@@ -98,6 +98,10 @@ final class AssistantsValidator
             foreach (['nhanXetBaiTap' => 255, 'nhanXetBuoiHoc' => 10000, 'huongCaiThien' => 10000] as $key => $max) {
                 $student[$key] = self::text($student[$key] ?? null, $max);
             }
+            if (in_array($student['trangThaiDiemDanh'], ['vang_co_phep', 'vang_khong_phep'], true)
+                && ($student['diemBaiTapGiay'] !== null || $student['mucTiepThu'] !== null || $student['thaiDo'] !== null || $student['nhanXetBaiTap'] !== null)) {
+                throw new ApiException(400, 'Học viên vắng mặt không thể chấm điểm bài tập hoặc đánh giá mức tiếp thu, thái độ.');
+            }
         }
         return $data;
     }

@@ -22,8 +22,10 @@
   --ring:0 0 0 3px rgba(13,148,136,.16);
 }
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
-html{font-size:14px;scroll-behavior:smooth}
+html{font-size:14px;scroll-behavior:smooth;max-width:100%;overflow-x:clip}
 body{
+  max-width:100%;
+  overflow-x:clip;
   font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
   font-feature-settings:"cv02","cv03","cv04","cv11";
   color:var(--g900);
@@ -1243,11 +1245,13 @@ input[type="checkbox"],input[type="radio"]{width:auto;box-shadow:none;accent-col
   font-size:10px;
 }
 
-@media(max-width:1024px){.g2,.g2eq,.g3{grid-template-columns:1fr}}
+@media(max-width:1024px){.g2,.g2eq,.g3{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:768px){
-  :root{--side-w:0px}.app{grid-template-columns:1fr}
+  :root{--side-w:0px}.app{grid-template-columns:1fr;max-width:100%}
+  .app,.main-wrap,.main,.card,.cal-shell{max-width:100%;min-width:0}
   .side{position:fixed;left:-280px;width:270px;transition:left .22s ease;z-index:40}.side.open{left:0}
-  .mob-toggle{display:inline-flex!important}.main{padding:18px 16px 56px}.api-bar{left:0}
+  .mob-toggle{display:inline-flex!important}.topbar{padding:8px 14px;gap:8px}.main{padding:18px 14px 56px}.api-bar{left:0}
+  .cal-bar{flex-wrap:wrap;gap:8px;padding:10px 12px}
   .quick-grid{grid-template-columns:repeat(2,1fr)!important}
 }
 

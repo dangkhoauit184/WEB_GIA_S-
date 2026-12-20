@@ -592,6 +592,150 @@ try {
     check(http('/api/people/parents/enrollments','POST',['khoaHocId'=>$activeCourse['id'],'hoTenHocVien'=>'Admin không được đăng ký'],$token)[0]===403,'admin cannot self-enroll through parent course endpoint');
     check(http('/api/people/parents/enrollments','POST',['khoaHocId'=>$activeCourse['id'],'hoTenHocVien'=>'Staff không được đăng ký'],$staffToken)[0]===403,'staff cannot self-enroll through parent course endpoint');
 
+    // 5. TV1 Regression Suite (2026-12-15):
+    // 5a. Parent self-registration requires real email & legacy @phuhuynh.educenter.local gives clear 400 on OTP recovery.
+    $regPhone='09'.str_pad((string)random_int(10000000,99999999),8,'0',STR_PAD_LEFT);
+    check(http('/api/auth/register','POST',['hoTen'=>'PH Thiếu Email','sdt'=>$regPhone,'username'=>'ph_noemail_'.$suffix,'password'=>'Reg@12345','confirmPassword'=>'Reg@12345'])[0]===400,'POST /api/auth/register requires email');
+    $regEmail="ph.reg.$suffix@example.test";
+    $registeredParent=requestOk('/api/auth/register','POST',['hoTen'=>'PH Có Email','sdt'=>$regPhone,'email'=>$regEmail,'username'=>'ph_email_'.$suffix,'password'=>'Reg@12345','confirmPassword'=>'Reg@12345'],null,201);
+    check(($registeredParent['email']??'')===$regEmail && Store::one('SELECT email FROM users WHERE user_id=?',[$registeredParent['userId']])['email']===$regEmail,'POST /api/auth/register stores normalized real email');
+    $legacyNoEmailUser=Store::insert('users',['hoten'=>'PH Cũ Không Email','email'=>"legacy.$suffix@phuhuynh.educenter.local"]);
+    Store::insert('account',['user_id'=>$legacyNoEmailUser,'group_id'=>$groupIds['PhuHuynh'],'username'=>'legacy_ph_'.$suffix,'password_hash'=>password_hash('Legacy@123',PASSWORD_BCRYPT),'status'=>'active']);
+    [$legacyOtpStatus,$legacyOtpErr]=http('/api/auth/forgot-password/send-otp','POST',['identifier'=>'legacy_ph_'.$suffix]);
+    check($legacyOtpStatus===400 && ($legacyOtpErr['code']??'')==='ACCOUNT_NO_RECOVERY_EMAIL','legacy synthetic @phuhuynh.educenter.local account returns 400 ACCOUNT_NO_RECOVERY_EMAIL instead of 503');
+
+    // 5b. Self password change & OTP reset reject reusing current password (400 SAME_PASSWORD), while Admin reset allows any valid password (OWASP).
+    $regToken=requestOk('/api/auth/login','POST',['username'=>'ph_email_'.$suffix,'password'=>'Reg@12345'])['token'];
+    [$samePwdStatus,$samePwdErr]=http('/api/auth/change-password','PUT',['currentPassword'=>'Reg@12345','newPassword'=>'Reg@12345','confirmPassword'=>'Reg@12345'],$regToken);
+    check($samePwdStatus===400 && ($samePwdErr['code']??'')==='SAME_PASSWORD','change-password rejects reusing current password');
+    $mockMailer = new class extends \CodeIgniter\Email\Email {
+        public string $sentBody = '';
+        public function send($autoClear = true) { $this->sentBody = $this->body; return true; }
+    };
+    \Config\Services::injectMock('email', $mockMailer);
+    try {
+        AuthService::sendOtp(['identifier'=>'ph_email_'.$suffix]);
+        preg_match('/\b[0-9]{6}\b/', $mockMailer->sentBody, $regOtpMatch);
+        [$sameOtpResetStatus,$sameOtpResetErr]=http('/api/auth/forgot-password/reset','POST',[
+            'identifier'=>'ph_email_'.$suffix,'otp'=>$regOtpMatch[0],'newPassword'=>'Reg@12345','confirmPassword'=>'Reg@12345'
+        ]);
+        check($sameOtpResetStatus===400 && ($sameOtpResetErr['code']??'')==='SAME_PASSWORD','forgot-password reset rejects reusing current password');
+    } finally {
+        \Config\Services::resetSingle('email');
+    }
+    requestOk($permissions.'/accounts/'.$createdId.'/password','PUT',['password'=>'Changed@123'],$token);
+
+    // 5c. Admin staff profile update & teacher creation reject duplicate/overlapping availability slots (400).
+    check(http('/api/administration/staff/'.$personId.'/profile','PUT',[
+        'lichRanhs'=>[['thu'=>2,'gioBatDau'=>'18:00','gioKetThuc'=>'20:00'],['thu'=>2,'gioBatDau'=>'18:00','gioKetThuc'=>'20:00']]
+    ],$token)[0]===400,'Admin staff profile update rejects duplicate availability slots');
+    check(http('/api/people/teachers','POST',[
+        'maNs'=>'NS-OV-'.$suffix,'hoTen'=>'GV Trùng Giờ','email'=>"ov.$suffix@example.test",'phanLoai'=>'giao_vien',
+        'lichRanhs'=>[['thu'=>4,'gioBatDau'=>'18:00','gioKetThuc'=>'20:00'],['thu'=>4,'gioBatDau'=>'19:30','gioKetThuc'=>'21:00']]
+    ],$token)[0]===400,'POST /api/people/teachers rejects overlapping availability slots');
+
+    // 5d. Specific duplicate field messages/codes (409) instead of generic "Dữ liệu đã tồn tại." across Admin create/update endpoints.
+    [$dupEmailSt,$dupEmailBody]=http('/api/administration/staff','POST',[
+        'hoTen'=>'NV Trùng Email','email'=>"operator.$suffix@example.test",'sdt'=>'09'.str_pad((string)random_int(10000000,99999999),8,'0',STR_PAD_LEFT),
+        'role'=>'NhanVien','username'=>'unique_u1_'.$suffix,'password'=>'Staff@123'
+    ],$token);
+    check($dupEmailSt===409 && ($dupEmailBody['code']??'')==='EMAIL_EXISTS' && ($dupEmailBody['message']??'')!=='Dữ liệu đã tồn tại.','Admin staff create reports specific EMAIL_EXISTS error');
+    [$dupPhoneSt,$dupPhoneBody]=http('/api/administration/staff','POST',[
+        'hoTen'=>'NV Trùng SĐT','email'=>"unique.e1.$suffix@example.test",'sdt'=>$phone,
+        'role'=>'NhanVien','username'=>'unique_u2_'.$suffix,'password'=>'Staff@123'
+    ],$token);
+    check($dupPhoneSt===409 && ($dupPhoneBody['code']??'')==='PHONE_EXISTS' && ($dupPhoneBody['message']??'')!=='Dữ liệu đã tồn tại.','Admin staff create reports specific PHONE_EXISTS error');
+    [$dupUserSt,$dupUserBody]=http('/api/administration/staff','POST',[
+        'hoTen'=>'NV Trùng Username','email'=>"unique.e2.$suffix@example.test",'sdt'=>'09'.str_pad((string)random_int(10000000,99999999),8,'0',STR_PAD_LEFT),
+        'role'=>'NhanVien','username'=>'operator_'.$suffix,'password'=>'Staff@123'
+    ],$token);
+    check($dupUserSt===409 && ($dupUserBody['code']??'')==='USERNAME_EXISTS' && ($dupUserBody['message']??'')!=='Dữ liệu đã tồn tại.','Admin staff create reports specific USERNAME_EXISTS error');
+    $cand2=Store::insert('users',['hoten'=>'Ứng viên TK 2','email'=>"cand2.$suffix@example.test"]);
+    [$dupAccUserSt,$dupAccUserBody]=http($permissions.'/accounts','POST',[
+        'userId'=>$cand2,'groupId'=>$groupIds['PhuHuynh'],'username'=>'operator_'.$suffix,'password'=>'Initial@123'
+    ],$token);
+    check($dupAccUserSt===409 && ($dupAccUserBody['code']??'')==='USERNAME_EXISTS','Permissions createAccount reports specific USERNAME_EXISTS error');
+    [$dupParentPhoneSt,$dupParentPhoneBody]=http('/api/people/parents','POST',[
+        'hoTen'=>'PH Trùng SĐT','sdt'=>$regPhone,'email'=>"unique.ph.$suffix@example.test"
+    ],$token);
+    check($dupParentPhoneSt===409 && ($dupParentPhoneBody['code']??'')==='PHONE_EXISTS','Parents create reports specific PHONE_EXISTS error');
+
+    // 5e. Student-home session ("Tại nhà học viên": isOnline=false, coSoId=null) rejects campus room & Offline session on Online class keeps offline location.
+    $homeErrDate=(new DateTimeImmutable($reschedDate))->modify('+21 days')->format('Y-m-d');
+    check(http('/api/academic/scheduling/admin-sessions','POST',array_replace($deleteBody,[
+        'ngay'=>$homeErrDate,'isOnline'=>false,'coSoId'=>null,'phongHoc'=>'Phong-'.$suffix
+    ]),$token)[0]===400,'Offline session at student home (coSoId=null) rejects campus room');
+    $onlineTutorClass=requestOk('/api/academic/classes','POST',[
+        'maLop'=>'KEM-ONL-'.$suffix,'tenLop'=>'Lớp Kèm 1:2 Trực tuyến','loaiLop'=>'kem_1_2','hinhThuc'=>'online',
+        'monHocId'=>1,'capLopId'=>9,'nguoiDayChinhId'=>$intakeTeacher2['id'],'khoaHocId'=>$activeCourse['id'],
+        'siSoToiDa'=>2,'ngayBatDau'=>date('Y-m-d'),'cachThuPhi'=>'theo_khoa','cachTinhLuong'=>'theo_gio'
+    ],$token,201);
+    $homeOnOnlineDate=(new DateTimeImmutable($homeErrDate))->modify('+7 days')->format('Y-m-d');
+    $homeOnOnlineId=requestOk('/api/academic/scheduling/admin-sessions','POST',[
+        'lopId'=>$onlineTutorClass['id'],'ngay'=>$homeOnOnlineDate,'gioBatDau'=>'14:00','gioKetThuc'=>'16:00',
+        'userId'=>$intakeTeacher2['userId'],'troGiangIds'=>[],'isOnline'=>false,'coSoId'=>null,'phongHoc'=>null,'repeatCount'=>1
+    ],$token,201)['ids'][0];
+    $homeStored=Store::one('SELECT co_so_id,phong_hoc FROM buoi_hoc WHERE id=?',[$homeOnOnlineId]);
+    check($homeStored['co_so_id']===null && $homeStored['phong_hoc']==='Tại nhà học viên','Offline student-home session on an Online class stores explicit home marker');
+    $roomNamesAfterHome=array_map(fn($r)=>mb_strtolower(trim((string)$r['ten'])),requestOk($catalog.'/rooms','GET',null,$token));
+    check(!in_array('tại nhà học viên',$roomNamesAfterHome,true),'room catalog never leaks Tại nhà học viên marker');
+    $recHome=requestOk('/api/academic/scheduling/openings','POST',[
+        'buoiHocId'=>$homeOnOnlineId,'vaiTro'=>'tro_giang','yeuCau'=>'Tuyển TG hỗ trợ tại nhà'
+    ],$token,201);
+    check(($recHome['hinhThuc']??'')==='offline' && ($recHome['diaDiem']??'')==='Tại nhà học viên','ShiftRecruitment reports Offline + Tại nhà học viên for offline session on online class');
+    $campusClassHomeDate=(new DateTimeImmutable($homeOnOnlineDate))->modify('+7 days')->format('Y-m-d');
+    $campusClassHomeId=requestOk('/api/academic/scheduling/admin-sessions','POST',[
+        'lopId'=>$staffClass['id'],'ngay'=>$campusClassHomeDate,'gioBatDau'=>'18:00','gioKetThuc'=>'20:00',
+        'userId'=>$intakeTeacher2['userId'],'troGiangIds'=>[],'isOnline'=>false,'coSoId'=>null,'phongHoc'=>null,'repeatCount'=>1
+    ],$token,201)['ids'][0];
+    $campusHomeRow=Store::one('SELECT co_so_id,phong_hoc FROM buoi_hoc WHERE id=?',[$campusClassHomeId]);
+    check($campusHomeRow['co_so_id']===null && $campusHomeRow['phong_hoc']==='Tại nhà học viên','POST student-home session on campus class persists co_so_id=NULL despite trg_buoi_bi default');
+    $teacherHomeDetail=requestOk('/api/academic/attendance/sessions/'.$campusClassHomeId,'GET',null,$intakeTeacher2Token);
+    check($teacherHomeDetail['tenCoSo']===null && $teacherHomeDetail['phongHoc']==='Tại nhà học viên','student-home session on campus class clears inherited campus and room on teaching portal');
+
+    // 6. TV2 Regression Suite (2026-12-15):
+    // 6a. Approving a teacher [Đổi lịch] request whose proposed date/time has already passed is rejected (409), and same-class time collision returns specific 409.
+    $pastTargetSessionDate=(new DateTimeImmutable($campusClassHomeDate))->modify('+7 days')->format('Y-m-d');
+    $pastTargetSession=requestOk('/api/academic/scheduling/operations-sessions','POST',array_replace($deleteBody,[
+        'ngay'=>$pastTargetSessionDate,'gioBatDau'=>'18:00','gioKetThuc'=>'20:00','phongHoc'=>'P-PAST-'.$suffix
+    ]),$staffToken,201)['ids'][0];
+    $stalePastDay=(new DateTimeImmutable('yesterday',new DateTimeZone('Asia/Ho_Chi_Minh')))->format('Y-m-d');
+    $staleLeaveId=Store::insert('don_xin_nghi',[
+        'buoi_hoc_id'=>$pastTargetSession,'doi_tuong'=>'day_chinh','nguoi_gui_id'=>$intakeTeacher2['userId'],
+        'ly_do'=>'[Đổi lịch] Xin dời nhưng giáo vụ duyệt trễ · Đề xuất '.$stalePastDay.' 18:00:00–20:00:00'
+    ]);
+    [$staleStatus,$staleBody]=http('/api/academic/leave-requests/personal/'.$staleLeaveId.'/decide','POST',['trangThai'=>'da_duyet'],$staffToken);
+    check($staleStatus===409 && str_contains($staleBody['message']??'','đã qua'),'approving reschedule to a past date/time is rejected with clear 409 message');
+    $collideLeaveId=Store::insert('don_xin_nghi',[
+        'buoi_hoc_id'=>$pastTargetSession,'doi_tuong'=>'day_chinh','nguoi_gui_id'=>$intakeTeacher2['userId'],
+        'ly_do'=>'[Đổi lịch] Xin dời trùng lịch lớp · Đề xuất '.$campusClassHomeDate.' 18:30:00–20:30:00'
+    ]);
+    [$collideSt,$collideBody]=http('/api/academic/leave-requests/personal/'.$collideLeaveId.'/decide','POST',['trangThai'=>'da_duyet'],$staffToken);
+    check($collideSt===409 && str_contains($collideBody['message']??'','trùng khung giờ') && ($collideBody['message']??'')!=='Dữ liệu đã tồn tại.',
+        'approving reschedule overlapping another session of the same class returns specific 409 conflict message');
+
+    // 6b. Giáo vụ operations-sessions scheduling "Tại nhà học viên" on online class & Parent Portal display accuracy.
+    $staffOnlHomeDate=(new DateTimeImmutable($pastTargetSessionDate))->modify('+7 days')->format('Y-m-d');
+    $staffParentEnr=requestOk('/api/academic/classes/'.$onlineTutorClass['id'].'/enrollments','POST',['hocVienId'=>$studentId],$token,201);
+    check(is_array($staffParentEnr) && count($staffParentEnr)>=1,'admin enrolls student into online tutoring class');
+    $staffOnlHomeId=requestOk('/api/academic/scheduling/operations-sessions','POST',[
+        'lopId'=>$onlineTutorClass['id'],'ngay'=>$staffOnlHomeDate,'gioBatDau'=>'18:00','gioKetThuc'=>'20:00',
+        'userId'=>$intakeTeacher2['userId'],'troGiangIds'=>[],'isOnline'=>false,'coSoId'=>null,'phongHoc'=>null,'repeatCount'=>1
+    ],$staffToken,201)['ids'][0];
+    $parentPortalAfterHome=requestOk('/api/people/parents/portal','GET',null,$parentToken);
+    $parentHomeSched=array_values(array_filter($parentPortalAfterHome['schedules'][(string)$studentId]??[],fn($s)=>(int)$s['buoiHocId']===$staffOnlHomeId))[0]??null;
+    check($parentHomeSched!==null && str_contains($parentHomeSched['room'],'Offline') && str_contains($parentHomeSched['room'],'Tại nhà học viên') && !str_starts_with($parentHomeSched['room'],'Online'),
+        'Parent portal displays Offline · Tại nhà học viên for offline home session on an online class');
+
+    // 6c. Teacher session log endpoint rejects grading/rating an absent student over HTTP (400).
+    $logDetail=requestOk('/api/academic/attendance/sessions/'.$origForMakeup,'GET',null,$intakeTeacher2Token);
+    $absentLogStudents=array_map(fn($hv)=>[
+        'hocVienId'=>(int)$hv['hocVienId'],'trangThaiDiemDanh'=>'vang_khong_phep','mucTiepThu'=>4,'thaiDo'=>'tot'
+    ],$logDetail['hocViens']);
+    check(http('/api/academic/attendance/sessions/'.$origForMakeup.'/log','PUT',[
+        'revision'=>$logDetail['revision'],'chuDe'=>'Kiểm tra chặn chấm HV vắng','hocViens'=>$absentLogStudents
+    ],$intakeTeacher2Token)[0]===400,'PUT session log rejects comprehension/attitude evaluation for absent student');
+
     echo "PASS: $assertions administration HTTP/MySQL assertions.\n";
 } catch(\Throwable $error) { fwrite(STDERR,$error->getMessage()."\n");$failed=true; }
 finally { if(is_resource($server)) { proc_terminate($server);proc_close($server); } }

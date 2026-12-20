@@ -43,18 +43,34 @@ window.AdminClassLeave = {
       const rejected = button.dataset.action === 'reject-personal';
       const target = requests.find(item => String(item.id) === String(button.dataset.id));
       const isMainReschedule = !rejected && target?.doiTuong === 'day_chinh' && /^\[Đổi lịch\]/.test(String(target?.lyDo || ''));
-      const fields = rejected
-        ? [{ name:'lyDoTuChoi', label:'Lý do từ chối', required:true, maxLength:255 }]
-        : (isMainReschedule
-          ? [{ name:'summary', type:'summary', label:'Duyệt đơn sẽ tự động cập nhật ngày/giờ ca học theo khung giờ giáo viên đề xuất, đồng bộ lại mốc tính công và gửi thông báo cho giáo viên, trợ giảng và phụ huynh.', disabled:true }]
-          : []);
+      const summaryText = target
+        ? `Đơn #${target.id} · ${target.nguoiGui}${target.tenHocVien ? ' (HV: ' + target.tenHocVien + ')' : ''} · Lớp ${target.maLop} (${Admin.date(target.ngay)} ${(target.gioBatDau || '').slice(0, 5)}).`
+        : `Đơn #${button.dataset.id}`;
+      if (!rejected) {
+        const confirmBody = isMainReschedule
+          ? `${summaryText} Duyệt đơn sẽ tự động cập nhật ngày/giờ ca học theo khung giờ đề xuất, đồng bộ lại mốc tính công và gửi thông báo cho giáo viên, trợ giảng và phụ huynh.`
+          : `Xác nhận duyệt ${summaryText}`;
+        Admin.confirmDialog(
+          isMainReschedule ? 'Duyệt & áp dụng lịch đổi ca dạy' : 'Duyệt đơn nghỉ cá nhân',
+          confirmBody,
+          async () => {
+            await Admin.api(`/api/academic/leave-requests/personal/${button.dataset.id}/decide`, 'POST', { trangThai: 'da_duyet' });
+            toast(isMainReschedule ? 'Đã duyệt đơn, cập nhật lịch ca học mới và gửi thông báo.' : 'Đã duyệt đơn và gửi thông báo cho người gửi.', 'ok');
+            Admin.render();
+          }
+        );
+        return;
+      }
       Admin.formDialog({
-        title: rejected ? 'Từ chối đơn nghỉ / đổi lịch' : (isMainReschedule ? 'Duyệt & áp dụng lịch đổi ca dạy' : 'Duyệt đơn nghỉ cá nhân / đổi lịch'),
-        fields,
-        submit: 'Xác nhận',
+        title: 'Từ chối đơn nghỉ / đổi lịch',
+        fields: [
+          { name:'summary', type:'summary', label:summaryText, disabled:true },
+          { name:'lyDoTuChoi', label:'Lý do từ chối', required:true, maxLength:255 }
+        ],
+        submit: 'Xác nhận từ chối',
         onSubmit: async body => {
-          await Admin.api(`/api/academic/leave-requests/personal/${button.dataset.id}/decide`, 'POST', { trangThai: rejected ? 'tu_choi' : 'da_duyet', ...(rejected ? { lyDoTuChoi: body.lyDoTuChoi } : {}) });
-          toast(isMainReschedule ? 'Đã duyệt đơn, cập nhật lịch ca học mới và gửi thông báo.' : 'Đã xử lý đơn và gửi thông báo cho người gửi.', 'ok');
+          await Admin.api(`/api/academic/leave-requests/personal/${button.dataset.id}/decide`, 'POST', { trangThai: 'tu_choi', lyDoTuChoi: body.lyDoTuChoi });
+          toast('Đã từ chối đơn và gửi phản hồi cho người gửi.', 'ok');
           Admin.render();
         }
       });

@@ -32,14 +32,6 @@ final class TeachersService
         }
         if (isset($body['lichRanhs']) && (!is_array($body['lichRanhs']) || count($body['lichRanhs']) > 100)) throw new ApiException(400, 'Lịch rảnh không hợp lệ.');
         $data = TeachersValidator::validate($body, false);
-        $slots = $data['lichRanhs'] ?? [];
-        foreach ($slots as $index=>$slot) {
-            foreach (array_slice($slots, $index + 1) as $other) {
-                if ($slot['thu'] === $other['thu'] && $slot['gioBatDau'] < $other['gioKetThuc'] && $slot['gioKetThuc'] > $other['gioBatDau']) {
-                    throw new ApiException(400, 'Các khung giờ rảnh đang trùng nhau.');
-                }
-            }
-        }
         TeachersRepository::update($actor['teacherId'], $actor['userId'], $data, $actor['userId']);
         $row = TeachersRepository::all([], $actor, $actor['teacherId'])[0] ?? null;
         if (!$row) throw new ApiException(404, 'Không tìm thấy hồ sơ chuyên môn.');

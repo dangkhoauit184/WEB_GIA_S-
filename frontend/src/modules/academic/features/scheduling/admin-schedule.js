@@ -246,15 +246,35 @@ function calGoToday(cid, role){
 function isVirtualRoomName(name){
   return /^(online|google\s*meet)$/i.test(String(name||'').trim());
 }
+function isHomeRoomMarker(name){
+  return /^tại\s*nhà\s*học\s*viên$/i.test(String(name||'').trim());
+}
+function isNonPhysicalRoomName(name){
+  return isVirtualRoomName(name) || isHomeRoomMarker(name);
+}
+function syncSfRoomForBranch(){
+  const roomSel=document.getElementById('sfRoomSelect');
+  const branchSel=document.getElementById('sfBranchSelect');
+  const isOnline=document.getElementById('sfBtnOnline')?.classList.contains('on');
+  if(!roomSel||!branchSel)return;
+  const atHome=!isOnline && !branchSel.value;
+  const emptyOpt=roomSel.querySelector('option[value=""]');
+  if(atHome){
+    roomSel.value='';
+    roomSel.disabled=true;
+    if(emptyOpt) emptyOpt.textContent='Không chọn phòng (học tại nhà)';
+  } else {
+    roomSel.disabled=false;
+    if(emptyOpt) emptyOpt.textContent='Chưa chọn phòng';
+    if(!isOnline && isNonPhysicalRoomName(roomSel.value)) roomSel.value='';
+  }
+}
 function setSfOnlineMode(isOnline){
   document.getElementById('sfBtnOffline').classList.toggle('on', !isOnline);
   document.getElementById('sfBtnOnline').classList.toggle('on', isOnline);
   document.getElementById('sfOfflineFields').style.display = isOnline ? 'none' : 'flex';
   document.getElementById('sfOnlineFields').style.display = isOnline ? 'block' : 'none';
-  if(!isOnline){
-    const roomSel=document.getElementById('sfRoomSelect');
-    if(roomSel && isVirtualRoomName(roomSel.value)) roomSel.value='';
-  }
+  syncSfRoomForBranch();
 }
 
 var calendarStaff=[], calendarCampuses=[], calendarRooms=[];
@@ -307,10 +327,13 @@ async function loadAdminCalendar() {
   CLASSES=classes.map(row=>({...row,code:row.maLop,name:row.tenLop,subject:row.tenMonHoc,studentIds:[]}));
   SESSIONS=sessions.map(row=>{
     const cls=CLASSES.find(item=>item.id===row.lopId)||{};
-    const online=row.phongHoc==='Online'||row.phongHoc==='Google Meet'||cls.hinhThuc==='online';
+    const rawRoom=String(row.phongHoc||'').trim();
+    const homeMarker=isHomeRoomMarker(rawRoom);
+    const online=isVirtualRoomName(rawRoom)||(cls.hinhThuc==='online'&&!row.coSoId&&!rawRoom);
+    const cleanRoom=(online||homeMarker)?'':rawRoom;
     return {...row,id:'SES-'+row.id,_id:row.id,classCode:row.maLop,className:row.tenLop,subject:cls.tenMonHoc||'',date:row.ngay,
       startTime:row.gioBatDau.slice(0,5),endTime:row.gioKetThuc.slice(0,5),mainTeacher:row.tenNguoiDayChinh||'',ta:row.tenTroGiang||'',
-      isOnline:online,branch:online?'Online':(campuses.find(item=>item.id===row.coSoId)?.tenCoSo||'Tại nhà học viên'),room:row.phongHoc||'',
+      isOnline:online,branch:online?'Online':(campuses.find(item=>item.id===row.coSoId)?.tenCoSo||'Tại nhà học viên'),room:cleanRoom,
       onlineLink:cls.linkHoc||'',topic:row.chuDeBaiHoc||'',_assistantIds:(row.troGiangIds||'').split(',').filter(Boolean).map(Number),
       status:['huy','doi'].includes(row.trangThai)?'cancelled':row.loai==='bu'?'makeup':row.trangThai==='da_day'?'completed':'upcoming'};
   });
@@ -333,7 +356,7 @@ function openSessionDetail(id) {
   if(!session)return;
   selectedSessionId=id;
   document.getElementById('dtModalTitle').textContent=session.classCode+' · '+fmtCalDate(session.date);
-  document.getElementById('dtModalContent').innerHTML=`<div class="item"><span>Lớp</span><b>${Admin.esc(session.className)}${session.loaiLop?` <span class="tag i">${Admin.esc(CLASS_TYPE_LABELS[session.loaiLop]||session.loaiLop)}</span>`:''}</b></div><div class="item"><span>Thời gian</span><b>${session.startTime} – ${session.endTime}</b></div><div class="item"><span>Người dạy</span><b>${Admin.esc(session.mainTeacher||'Chưa phân công')}</b></div><div class="item"><span>Trợ giảng</span><b>${Admin.esc(session.ta||'—')}</b></div><div class="item"><span>Địa điểm</span><span>${Admin.esc(session.branch+' · '+session.room)}</span></div><p>${Admin.esc(session.topic)}</p>${session.isOnline&&/^https?:\/\//i.test(session.onlineLink)?`<p><a target="_blank" rel="noopener noreferrer" href="${Admin.esc(session.onlineLink)}">Mở phòng học trực tuyến</a></p>`:''}<div class="modal-act">${(session.status==='upcoming'||session.status==='makeup')&&StaffUI.can('VanHanhBuoiHoc','add')&&session.chuaBatDau&&typeof openShiftRecruitmentForm==='function'?`<button type="button" class="btn sm p" data-act="open-shift-recruit-for-session" data-id="${session._id}">Đăng tuyển GV / Gia sư / TG</button>`:''}${(session.status==='upcoming'||session.status==='makeup')&&StaffUI.can('VanHanhBuoiHoc','edit')?`<button type="button" class="btn sm" data-act="reschedule-session-detail">Chỉnh sửa / Dời lịch</button>${session.chuaBatDau&&!session.lyDoKhongXoa?'<button type="button" class="btn sm danger" data-act="delete-session-detail">Xóa ca học</button>':''}${Admin.user.role==='ADMIN'?'<button type="button" class="btn sm danger" data-act="cancel-session-detail">Admin hủy buổi</button>':''}`:''}</div>`;
+  document.getElementById('dtModalContent').innerHTML=`<div class="item"><span>Lớp</span><b>${Admin.esc(session.className)}${session.loaiLop?` <span class="tag i">${Admin.esc(CLASS_TYPE_LABELS[session.loaiLop]||session.loaiLop)}</span>`:''}</b></div><div class="item"><span>Thời gian</span><b>${session.startTime} – ${session.endTime}</b></div><div class="item"><span>Người dạy</span><b>${Admin.esc(session.mainTeacher||'Chưa phân công')}</b></div><div class="item"><span>Trợ giảng</span><b>${Admin.esc(session.ta||'—')}</b></div><div class="item"><span>Địa điểm</span><span>${Admin.esc(session.room ? (session.branch+' · '+session.room) : session.branch)}</span></div><p>${Admin.esc(session.topic)}</p>${session.isOnline&&/^https?:\/\//i.test(session.onlineLink)?`<p><a target="_blank" rel="noopener noreferrer" href="${Admin.esc(session.onlineLink)}">Mở phòng học trực tuyến</a></p>`:''}<div class="modal-act">${(session.status==='upcoming'||session.status==='makeup')&&StaffUI.can('VanHanhBuoiHoc','add')&&session.chuaBatDau&&typeof openShiftRecruitmentForm==='function'?`<button type="button" class="btn sm p" data-act="open-shift-recruit-for-session" data-id="${session._id}">Đăng tuyển GV / Gia sư / TG</button>`:''}${(session.status==='upcoming'||session.status==='makeup')&&StaffUI.can('VanHanhBuoiHoc','edit')?`<button type="button" class="btn sm" data-act="reschedule-session-detail">Chỉnh sửa / Dời lịch</button>${session.chuaBatDau&&!session.lyDoKhongXoa?'<button type="button" class="btn sm danger" data-act="delete-session-detail">Xóa ca học</button>':''}${Admin.user.role==='ADMIN'?'<button type="button" class="btn sm danger" data-act="cancel-session-detail">Admin hủy buổi</button>':''}`:''}</div>`;
   if(StaffUI.can('VanHanhBuoiHoc','edit') && session.chuaBatDau && session.lyDoKhongXoa) {
     document.getElementById('dtModalContent').insertAdjacentHTML('beforeend',`<p class="form-error">${Admin.esc(session.lyDoKhongXoa)}</p>`);
   }
@@ -373,7 +396,7 @@ function openSessionForm(id){
   }).join('');
   document.getElementById('sfTaSelect').innerHTML='<option value="">Không phân công</option>'+calendarStaff.filter(item=>item.nhanSuId&&item.status==='active'&&item.phanLoai.includes('tro_giang')).map(item=>`<option value="${item.userId}">${Admin.esc(item.hoTen)}</option>`).join('');
   document.getElementById('sfBranchSelect').innerHTML='<option value="">Tại nhà học viên</option>'+calendarCampuses.filter(item=>item.isActive).map(item=>`<option value="${item.id}">${Admin.esc(item.tenCoSo)}</option>`).join('');
-  const physicalRooms=calendarRooms.filter(item=>item?.ten && !isVirtualRoomName(item.ten));
+  const physicalRooms=calendarRooms.filter(item=>item?.ten && !isNonPhysicalRoomName(item.ten));
   document.getElementById('sfRoomSelect').innerHTML='<option value="">Chưa chọn phòng</option>'+physicalRooms.map(item=>`<option value="${Admin.esc(item.ten)}">${Admin.esc(item.ten)}</option>`).join('');
   document.getElementById('sfCampusEmpty').style.display=calendarCampuses.some(item=>item.isActive)?'none':'block';
   onSfClassChanged();
@@ -391,8 +414,8 @@ function openSessionForm(id){
     document.getElementById('sfTeacherSelect').value=String(row.nguoiDayChinhUserId);
     document.getElementById('sfTaSelect').value=String(row._assistantIds[0]||'');
     document.getElementById('sfBranchSelect').value=String(row.coSoId||'');
-    if(row.room && !isVirtualRoomName(row.room) && !physicalRooms.some(item=>item.ten===row.room))document.getElementById('sfRoomSelect').insertAdjacentHTML('beforeend',`<option value="${Admin.esc(row.room)}">${Admin.esc(row.room)}</option>`);
-    document.getElementById('sfRoomSelect').value=isVirtualRoomName(row.room)?'':(row.room||'');
+    if(row.room && !isNonPhysicalRoomName(row.room) && !physicalRooms.some(item=>item.ten===row.room))document.getElementById('sfRoomSelect').insertAdjacentHTML('beforeend',`<option value="${Admin.esc(row.room)}">${Admin.esc(row.room)}</option>`);
+    document.getElementById('sfRoomSelect').value=isNonPhysicalRoomName(row.room)?'':(row.room||'');
     document.getElementById('sfOnlineLink').value=row.onlineLink;
     setSfOnlineMode(row.isOnline);
   }
@@ -407,7 +430,7 @@ async function onSfClassChanged(){
   document.getElementById('sfTeacherSelect').value=String(person?.userId||'');
   syncStaffTutorGuard(cls);
   document.getElementById('sfBranchSelect').value=String(cls.coSoId||'');
-  document.getElementById('sfRoomSelect').value=isVirtualRoomName(cls.phongHoc)?'':(cls.phongHoc||'');
+  document.getElementById('sfRoomSelect').value=isNonPhysicalRoomName(cls.phongHoc)?'':(cls.phongHoc||'');
   document.getElementById('sfOnlineLink').value=cls.linkHoc||'';
   setSfOnlineMode(cls.hinhThuc==='online');
   checkSfConflicts();
@@ -426,12 +449,14 @@ async function handleSessionFormSubmit(event){
   const old=SESSIONS.find(item=>item._id===editingSessionId);
   const assistant=Number(document.getElementById('sfTaSelect').value)||null;
   const assistants=old&&assistant===old._assistantIds[0]?old._assistantIds:(assistant?[assistant]:[]);
+  const isOnline=document.getElementById('sfBtnOnline').classList.contains('on');
+  const coSoId=Number(document.getElementById('sfBranchSelect').value)||null;
   const body={lopId:Number(document.getElementById('sfClassSelect').value),ngay:document.getElementById('sfDate').value,
     gioBatDau:document.getElementById('sfStartTime').value,gioKetThuc:document.getElementById('sfEndTime').value,
     userId:Number(document.getElementById('sfTeacherSelect').value),troGiangIds:assistants,
-    coSoId:Number(document.getElementById('sfBranchSelect').value)||null,phongHoc:document.getElementById('sfRoomSelect').value||null,
+    coSoId,phongHoc:(!isOnline&&!coSoId)?null:(document.getElementById('sfRoomSelect').value||null),
     chuDeBaiHoc:document.getElementById('sfTopic').value||null,linkHoc:document.getElementById('sfOnlineLink').value||null,
-    isOnline:document.getElementById('sfBtnOnline').classList.contains('on'),
+    isOnline,
     loai:document.getElementById('sfSessionType').value==='makeup'?'bu':'thuong',
     phamViBu:document.getElementById('sfSessionType').value==='makeup'?document.getElementById('sfMakeupScope').value:'ca_lop',
     repeatCount:document.getElementById('sfIsRecurring').checked?Number(document.getElementById('sfRepeatCount').value):1};
@@ -465,7 +490,7 @@ function onSfTypeChanged(){
   document.getElementById('sfMakeupWrap').style.display=makeup?'block':'none';
   document.getElementById('sfMakeupStudent').disabled=document.getElementById('sfMakeupScope').value==='ca_lop';
 }
-function onSfBranchChanged(){checkSfConflicts();}
+function onSfBranchChanged(){syncSfRoomForBranch();checkSfConflicts();}
 function checkSfConflicts(){
   const cls=CLASSES.find(item=>item.id===Number(document.getElementById('sfClassSelect')?.value));
   const person=calendarStaff.find(item=>Number(item.userId)===Number(document.getElementById('sfTeacherSelect').value));

@@ -19,9 +19,14 @@
       --landing-glow: rgba(13, 148, 136, 0.14);
     }
 
-    html { scroll-behavior: smooth; }
+    html {
+      scroll-behavior: smooth;
+      max-width: 100%;
+      overflow-x: clip;
+    }
     body.landing-page {
       margin: 0;
+      max-width: 100%;
       background: var(--landing-surface);
       color: var(--landing-ink);
       font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -82,7 +87,8 @@
       gap: 10px;
       text-decoration: none;
       color: var(--landing-ink);
-      flex-shrink: 0;
+      min-width: 0;
+      flex-shrink: 1;
     }
     .l-brand-mark {
       width: 36px;
@@ -738,7 +744,10 @@
     .l-field input,
     .l-field select,
     .l-field textarea {
+      box-sizing: border-box;
       width: 100%;
+      max-width: 100%;
+      min-width: 0;
       padding: 9px 12px;
       border: 1px solid #cbd5e1;
       border-radius: 8px;
@@ -895,11 +904,25 @@
       .l-hero-grid, .l-contact-grid, .l-footer-grid { grid-template-columns: 1fr; }
       .l-section { padding: 48px 0; }
     }
+    .l-hero-grid > *,
+    .l-contact-grid > *,
+    .l-footer-grid > *,
+    .l-form-row > * {
+      min-width: 0;
+    }
     @media (max-width: 600px) {
       .l-courses-grid, .l-teachers-grid { --cols: 1; --gap: 14px; }
       .l-carousel-track.is-scrollable > article { flex: 0 0 min(86%, 340px); }
       .l-steps-grid, .l-form-row { grid-template-columns: 1fr; }
-      .l-header-inner, .landing-wrap { padding-left: 16px; padding-right: 16px; }
+      .l-header-inner, .landing-wrap { padding-left: 14px; padding-right: 14px; }
+      .l-header-inner { gap: 8px; padding-top: 10px; padding-bottom: 10px; }
+      .l-brand-sub { display: none; }
+      .l-brand-name { font-size: 14.5px; white-space: nowrap; }
+      .l-header-actions { gap: 6px; flex-shrink: 1; flex-wrap: wrap; justify-content: flex-end; }
+      .l-header-actions .btn.sm { padding: 6px 10px; font-size: 12px; }
+      .l-form-card, .l-summary-card, .l-course-card { padding: 18px; }
+      .modal-overlay { padding: 12px; }
+      .modal-box { padding: 18px; }
     }
   </style>
 </head>

@@ -141,10 +141,32 @@ window.TeachingPortal = (() => {
       cfg.showClassType && value
         ? `<span class="tag ${value === "nhom" ? "w" : "i"}">${escape(CLASS_TYPE_LABELS[value] || value)}</span>`
         : "";
+    const isHomeMarker = (room) =>
+      /^tại\s*nhà\s*học\s*viên$/i.test(String(room || "").trim());
+    const isVirtualRoom = (room) =>
+      /^(online|google\s*meet)$/i.test(String(room || "").trim());
+    const isOnlineSession = (session) => {
+      if (isVirtualRoom(session.phongHoc)) return true;
+      if (
+        session.tenCoSo ||
+        session.coSoId ||
+        isHomeMarker(session.phongHoc) ||
+        String(session.phongHoc || "").trim() !== ""
+      ) {
+        return false;
+      }
+      return session.hinhThuc === "online";
+    };
+    const sessionRoomLabel = (session) => {
+      const r = String(session.phongHoc || "").trim();
+      return !r || isVirtualRoom(r) || isHomeMarker(r) ? "" : r;
+    };
     const formatPlace = (session, missingText = "Trực tuyến") =>
-      session.hinhThuc === "online"
+      isOnlineSession(session)
         ? "Trực tuyến"
-        : session.tenCoSo || session.diaDiem || missingText;
+        : isHomeMarker(session.phongHoc)
+          ? "Tại nhà học viên"
+          : session.tenCoSo || session.diaDiem || missingText;
 
     function tag(value, fallback) {
       const style = [
@@ -564,7 +586,7 @@ window.TeachingPortal = (() => {
           ],
           weekSessions.map(
             (session) => `<tr><td><b>${dayLabel(session.ngay)}</b><br><small>${time(session.gioBatDau)}–${time(session.gioKetThuc)}</small></td>
-          <td><b>${escape(session.maLop)}</b> · ${escape(session.tenMon)}<br><small>${escape(session.phongHoc ? session.phongHoc + " · " : "")}${escape(formatPlace(session, cfg.placeFallback || "Online"))}</small></td>
+          <td><b>${escape(session.maLop)}</b> · ${escape(session.tenMon)}<br><small>${escape(sessionRoomLabel(session) ? sessionRoomLabel(session) + " · " : "")}${escape(formatPlace(session, cfg.placeFallback || "Online"))}</small></td>
           <td>${cfg.showClassType ? classTypeTag(session.loaiLop) + "<br>" : ""}<span class="tag ${session.loai === "bu" ? "purple" : "i"}">${session.loai === "bu" ? escape(text.makeupShiftTag) : escape(text.roleName)}</span></td>
           <td>${dashboardStatus(session)}</td><td class="act-col"><div class="act-row">${button(session.checkinLuc ? "Xem ca" : "Chi tiết", "session", session.id, session.ngay === today() && !session.checkoutLuc ? "p" : "")}${session.checkinLuc ? button(text.logBtnLabel, "log", session.id) : ""}</div></td></tr>`,
           ),
@@ -763,7 +785,7 @@ window.TeachingPortal = (() => {
           `<div class="tp-row">${button("Yêu cầu chỉnh công", "correction", session.id)}</div>`,
         );
       }
-      if (!rows.length && caps.lyDoKhoa) {
+      if (caps.lyDoKhoa) {
         rows.push(
           `<p class="tp-muted" style="margin:8px 0 0">${escape(caps.lyDoKhoa)}</p>`,
         );
@@ -774,8 +796,17 @@ window.TeachingPortal = (() => {
     function sessionView(session) {
       const blocked = disabledSession(session);
       const presence = session.soPhutThucTe;
+      const ownShiftTag =
+        session.checkoutLuc || session.phanCongTrangThai === "da_day"
+          ? '<span class="tag ok">Đã hoàn tất hỗ trợ</span>'
+          : session.checkinLuc
+            ? '<span class="tag i">Đang hỗ trợ (chưa Check-out)</span>'
+            : '<span class="tag w">Chưa Check-in</span>';
       const metaRows = [
         [text.sessionStatusRowLabel, tag(session.trangThai)],
+        ...(cfg.useAssignmentDoneStatus
+          ? [["Trạng thái ca của bạn", ownShiftTag]]
+          : []),
         ...(cfg.showClassType
           ? [["Loại lớp", classTypeTag(session.loaiLop) || "—"]]
           : []),
@@ -796,6 +827,16 @@ window.TeachingPortal = (() => {
         ],
         ["Kỳ công", tag(session.kyCong)],
       ];
+      const schedEnd = `${session.ngay} ${(session.gioKetThuc || "00:00:00").slice(0, 8)}`;
+      const checkinRaw = session.checkinLuc
+        ? String(session.checkinLuc).replace("T", " ").slice(0, 19)
+        : "";
+      const outsideScheduleNotice =
+        checkinRaw &&
+        !session.checkoutLuc &&
+        (checkinRaw >= schedEnd || checkinRaw.slice(0, 10) < session.ngay)
+          ? `<p class="tp-muted" style="margin:10px 0 0;padding:8px 10px;border-radius:8px;background:var(--warn-ll);color:var(--warn);border:1px solid var(--warn-l)">Lưu ý: Ca này được Check-in ngoài khung giờ lịch (${time(session.gioBatDau)}–${time(session.gioKetThuc)} · ${date(session.ngay)}). Hệ thống chỉ cộng phút công nằm trong khung giờ lịch; vui lòng bấm <b>Check-out</b> để hoàn tất ca.</p>`
+          : "";
       const bannerMeta = `${date(session.ngay)} · ${time(session.gioBatDau)}–${time(session.gioKetThuc)}${cfg.showClassType && session.loaiLop ? " · " + escape(CLASS_TYPE_LABELS[session.loaiLop] || session.loaiLop) : ""}${session.loai === "bu" ? " · Học bù" : ""}`;
       const mainTeacherMeta = session.tenGiaoVienChinh
         ? ` · GV chính: ${escape(session.tenGiaoVienChinh)}`
@@ -807,7 +848,7 @@ window.TeachingPortal = (() => {
           button("← Thời khóa biểu", "tab", "schedule") +
             button("Tải lại ca", "reload-session"),
         ) +
-        `<div class="tp-session-banner"><p>${bannerMeta}</p><h2>${escape(session.tenLop)}</h2><p>${escape(session.maLop)} · ${escape(formatPlace(session, cfg.placeDetailFallback || "Trực tuyến"))} ${escape(session.phongHoc || "")}${mainTeacherMeta}</p><div class="tp-actions">${button("Bấm Check-in", "checkin", session.id, "p", blocked || Boolean(session.checkinLuc) || isSessionDone(session))}${button("Bấm Check-out", "checkout", session.id, "", blocked || !session.checkinLuc || Boolean(session.checkoutLuc))}${link(session.linkHoc, "Vào phòng học trực tuyến")}</div></div>` +
+        `<div class="tp-session-banner"><p>${bannerMeta}</p><h2>${escape(session.tenLop)}</h2><p>${escape(session.maLop)} · ${escape(formatPlace(session, cfg.placeDetailFallback || "Trực tuyến"))}${sessionRoomLabel(session) ? " · " + escape(sessionRoomLabel(session)) : ""}${mainTeacherMeta}</p><div class="tp-actions">${button("Bấm Check-in", "checkin", session.id, "p", blocked || Boolean(session.checkinLuc) || isSessionDone(session))}${button("Bấm Check-out", "checkout", session.id, "", blocked || !session.checkinLuc || Boolean(session.checkoutLuc))}${isOnlineSession(session) ? link(session.linkHoc, "Vào phòng học trực tuyến") : ""}</div></div>` +
         `<div class="tp-grid"><div class="card"><h2>Thông tin chấm công</h2>${metaRows
           .map(
             ([label, value]) =>
@@ -815,9 +856,41 @@ window.TeachingPortal = (() => {
           )
           .join(
             "",
-          )}</div><div class="card"><h2>Sổ buổi học &amp; Yêu cầu</h2><p class="tp-muted">${session.hocViens.length} học viên trong ca này.</p><div class="tp-row">${button("Mở sổ · Điểm danh & Chấm bài", "log", session.id, "p")}</div>${shiftRequestControls(session)}</div></div>` +
+          )}${outsideScheduleNotice}</div><div class="card"><h2>Sổ buổi học &amp; Yêu cầu</h2><p class="tp-muted">${session.hocViens.length} học viên trong ca này.</p><div class="tp-row">${button("Mở sổ · Điểm danh & Chấm bài", "log", session.id, "p")}</div>${shiftRequestControls(session)}</div></div>` +
         materialCard(session)
       );
+    }
+
+    const isAbsentStatus = (status) =>
+      status === "vang_co_phep" || status === "vang_khong_phep";
+
+    function syncStudentAttendanceRow(studentEl) {
+      const form = studentEl?.closest(`#${p}-log-form`);
+      if (!studentEl || !form) return;
+      const hvId = studentEl.dataset.student;
+      const canGrade = form.dataset.canGrade === "1";
+      const att =
+        studentEl.querySelector(`[name="attendance-${hvId}"]`)?.value || "";
+      const absent = isAbsentStatus(att);
+      const scoreEl = studentEl.querySelector(`[name="score-${hvId}"]`);
+      const levelEl = studentEl.querySelector(`[name="level-${hvId}"]`);
+      const attitudeEl = studentEl.querySelector(`[name="attitude-${hvId}"]`);
+      const commentEl = studentEl.querySelector(`[name="comment-${hvId}"]`);
+      const hintEl = studentEl.querySelector("[data-absent-hint]");
+      if (absent) {
+        for (const ctrl of [scoreEl, levelEl, attitudeEl, commentEl]) {
+          if (ctrl) {
+            ctrl.value = "";
+            ctrl.disabled = true;
+          }
+        }
+      } else {
+        if (levelEl) levelEl.disabled = false;
+        if (attitudeEl) attitudeEl.disabled = false;
+        if (scoreEl) scoreEl.disabled = !canGrade;
+        if (commentEl) commentEl.disabled = !canGrade;
+      }
+      if (hintEl) hintEl.hidden = !absent;
     }
 
     function logView(session) {
@@ -879,7 +952,7 @@ window.TeachingPortal = (() => {
         ) +
         `<div class="card"><div class="row-b"><b>${escape(sessionTitle(session))}</b>${session.checkinLuc ? tag("hop_le", "Đã check-in").replace("Hợp lệ", "Đã check-in") : tag("chua_check")}</div></div>
         ${!writable ? `<div class="card tp-muted">${disabledSession(session) ? "Ca học hiện chỉ được xem." : "Check-in để bắt đầu ghi sổ buổi học."} ${button(text.viewShiftBtn, "session", session.id)}</div>` : ""}
-        <form id="${p}-log-form"><fieldset ${writable ? "" : "disabled"} style="border:0;min-width:0">
+        <form id="${p}-log-form" data-can-grade="${canGrade ? "1" : "0"}"><fieldset ${writable ? "" : "disabled"} style="border:0;min-width:0">
         <div class="card"><h2>Hôm nay học gì</h2>${field("Chủ đề bài học *", "chuDe", session.chuDeBaiHoc || "", "text", 'required maxlength="255"')}${textarea("Nội dung đã giảng dạy", "noiDung", session.noiDungBaiHoc || "", 15000)}
           <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--bd)">
             ${materialHeader}
@@ -891,19 +964,22 @@ window.TeachingPortal = (() => {
         <div class="tp-students" style="margin-top:12px">${
           session.hocViens
             .map(
-              (
-                student,
-              ) => `<details class="tp-student" data-student="${student.hocVienId}">
+              (student) => {
+                const absent = isAbsentStatus(student.trangThaiDiemDanh);
+                const gradeDisabled = !canGrade || absent;
+                return `<details class="tp-student" data-student="${student.hocVienId}">
           <summary><span><b>${escape(student.hoTen)}</b><small>${escape(session.tenLop)} · ${escape(session.maLop)}${Number(student.coHocBu) === 1 ? " · Học bù cá nhân" : ""}</small></span><span class="tp-student-arrow" aria-hidden="true">⌄</span></summary>
           <div class="tp-student-fields"><div class="tp-form-grid">
             ${select("Điểm danh *", "attendance-" + student.hocVienId, attendanceOptions, student.trangThaiDiemDanh).replace("<select ", "<select required ")}
-            ${field("Điểm bài tập buổi trước / 10", "score-" + student.hocVienId, canGrade ? (student.diemBaiTapGiay ?? "") : "", "number", 'min="0" max="10" step="0.01"' + (canGrade ? "" : ' disabled placeholder="Chưa có bài buổi trước"'))}
-            ${select("Mức tiếp thu", "level-" + student.hocVienId, { "": "Chưa đánh giá", 1: "1 / 5", 2: "2 / 5", 3: "3 / 5", 4: "4 / 5", 5: "5 / 5" }, student.mucTiepThu)}
-            ${select("Thái độ", "attitude-" + student.hocVienId, { "": "Chưa đánh giá", tot: "Tốt", kha: "Khá", trung_binh: "Trung bình", can_cai_thien: "Cần cải thiện" }, student.thaiDo)}
-            <div class="full">${canGrade ? textarea("Nhận xét bài tập buổi trước", "comment-" + student.hocVienId, student.nhanXetBaiTap || "", 255) : `<label>Nhận xét bài tập buổi trước<textarea name="comment-${student.hocVienId}" rows="2" disabled placeholder="Chưa có bài tập buổi trước để chấm"></textarea></label>`}</div>
+            ${field("Điểm bài tập buổi trước / 10", "score-" + student.hocVienId, !gradeDisabled ? (student.diemBaiTapGiay ?? "") : "", "number", 'min="0" max="10" step="0.01"' + (!gradeDisabled ? "" : ` disabled placeholder="${absent ? "Học viên vắng mặt" : "Chưa có bài buổi trước"}"`))}
+            ${select("Mức tiếp thu", "level-" + student.hocVienId, { "": "Chưa đánh giá", 1: "1 / 5", 2: "2 / 5", 3: "3 / 5", 4: "4 / 5", 5: "5 / 5" }, absent ? "" : student.mucTiepThu).replace("<select ", absent ? "<select disabled " : "<select ")}
+            ${select("Thái độ", "attitude-" + student.hocVienId, { "": "Chưa đánh giá", tot: "Tốt", kha: "Khá", trung_binh: "Trung bình", can_cai_thien: "Cần cải thiện" }, absent ? "" : student.thaiDo).replace("<select ", absent ? "<select disabled " : "<select ")}
+            <div class="full" data-absent-hint ${absent ? "" : "hidden"}><small class="tp-muted" style="color:var(--warn)">Học viên vắng mặt — hệ thống tự khóa chấm điểm bài tập, mức tiếp thu và thái độ (vẫn có thể ghi nhận xét buổi học nếu cần).</small></div>
+            <div class="full">${!gradeDisabled ? textarea("Nhận xét bài tập buổi trước", "comment-" + student.hocVienId, student.nhanXetBaiTap || "", 255) : `<label>Nhận xét bài tập buổi trước<textarea name="comment-${student.hocVienId}" rows="2" maxlength="255" disabled placeholder="${absent ? "Học viên vắng mặt" : "Chưa có bài tập buổi trước để chấm"}"></textarea></label>`}</div>
             ${textarea("Nhận xét buổi học", "note-" + student.hocVienId, student.nhanXetBuoiHoc || "")}
             ${textarea("Hướng cải thiện", "improve-" + student.hocVienId, student.huongCaiThien || "")}
-          </div></div></details>`,
+          </div></div></details>`;
+              },
             )
             .join("") || empty("Ca học chưa có học viên.")
         }</div></div>
@@ -1094,7 +1170,8 @@ window.TeachingPortal = (() => {
         head(
           "Đơn từ & Yêu cầu cá nhân",
           text.requestsSubtitle,
-          button("+ Làm đơn mới", "request", "", "p"),
+          (cfg.hasProposals ? button("Đề xuất & Ứng tuyển lớp", "tab", "recruit") : "") +
+            button("+ Làm đơn mới", "request", "", "p"),
         ) +
         `<div class="card"><div class="tp-toolbar">${select("Loại yêu cầu", "request-filter", cfg.requestFilterOptions, state.requestFilter)}</div>${
           cfg.hasProposals && state.requestFilter === "xin_lop"
@@ -1674,7 +1751,12 @@ window.TeachingPortal = (() => {
         event.target.matches("[data-time24],input[type=date]")
       )
         validateTimeFields(event.target.form);
-      if (event.target.closest(`#${p}-log-form`)) state.dirty = true;
+      if (event.target.closest(`#${p}-log-form`)) {
+        state.dirty = true;
+        if (name && name.startsWith("attendance-")) {
+          syncStudentAttendanceRow(event.target.closest("details.tp-student"));
+        }
+      }
       if (cfg.canEditMaterial && event.target.closest(`#${p}-material-form`)) {
         state.materialDirty = true;
         updatePickedFileLabel(event.target);
@@ -1741,7 +1823,12 @@ window.TeachingPortal = (() => {
         event.target.matches("[data-time24],input[type=date]")
       )
         validateTimeFields(event.target.form);
-      if (event.target.closest(`#${p}-log-form`)) state.dirty = true;
+      if (event.target.closest(`#${p}-log-form`)) {
+        state.dirty = true;
+        if (name && name.startsWith("attendance-")) {
+          syncStudentAttendanceRow(event.target.closest("details.tp-student"));
+        }
+      }
       if (cfg.canEditMaterial && event.target.closest(`#${p}-material-form`)) {
         state.materialDirty = true;
         updatePickedFileLabel(event.target);
@@ -1832,16 +1919,24 @@ window.TeachingPortal = (() => {
             chuDe: values.get("chuDe"),
             noiDung: values.get("noiDung"),
             baiTapChamId: hwIdRaw ? Number(hwIdRaw) : null,
-            hocViens: state.detail.hocViens.map((student) => ({
-              hocVienId: Number(student.hocVienId),
-              trangThaiDiemDanh: values.get("attendance-" + student.hocVienId),
-              diemBaiTapGiay: num("score-" + student.hocVienId),
-              nhanXetBaiTap: values.get("comment-" + student.hocVienId) || null,
-              mucTiepThu: num("level-" + student.hocVienId),
-              thaiDo: values.get("attitude-" + student.hocVienId) || null,
-              nhanXetBuoiHoc: values.get("note-" + student.hocVienId),
-              huongCaiThien: values.get("improve-" + student.hocVienId),
-            })),
+            hocViens: state.detail.hocViens.map((student) => {
+              const att = values.get("attendance-" + student.hocVienId);
+              const absent = isAbsentStatus(att);
+              return {
+                hocVienId: Number(student.hocVienId),
+                trangThaiDiemDanh: att,
+                diemBaiTapGiay: absent ? null : num("score-" + student.hocVienId),
+                nhanXetBaiTap: absent
+                  ? null
+                  : values.get("comment-" + student.hocVienId) || null,
+                mucTiepThu: absent ? null : num("level-" + student.hocVienId),
+                thaiDo: absent
+                  ? null
+                  : values.get("attitude-" + student.hocVienId) || null,
+                nhanXetBuoiHoc: values.get("note-" + student.hocVienId),
+                huongCaiThien: values.get("improve-" + student.hocVienId),
+              };
+            }),
           };
           state.detail = await api(
             `${ep.sessions}/${state.sessionId}/log`,

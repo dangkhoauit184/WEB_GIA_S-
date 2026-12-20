@@ -117,8 +117,8 @@
     body.innerHTML = '<tr><td colspan="4" class="admin-empty">Đang đối chiếu chuyên môn và lịch…</td></tr>';
     if (!id) {
       selectedRequest = null;
-      Admin.$('matchRegion').value = '';
-      Admin.$('budgetSel').value = '';
+      Admin.$('matchRegion').textContent = '—';
+      Admin.$('budgetSel').textContent = '—';
       body.innerHTML = '<tr><td colspan="4" class="admin-empty">Chọn yêu cầu từ bước 1 để tìm người dạy.</td></tr>';
       return;
     }
@@ -127,8 +127,8 @@
       if (version !== matchVersion || !body.isConnected) return;
       selectedRequest = request;
       candidates = rows;
-      Admin.$('matchRegion').value = request.tenKhuVuc || 'Không giới hạn';
-      Admin.$('budgetSel').value = budget(request);
+      Admin.$('matchRegion').textContent = request.tenKhuVuc || (request.hinhThuc === 'online' ? 'Trực tuyến (không giới hạn)' : 'Không giới hạn');
+      Admin.$('budgetSel').textContent = budget(request);
       Admin.$('matchTitle').textContent = `Ứng viên phù hợp · ${request.tenMonHoc} · ${request.tenCapLop}`;
       body.innerHTML = rows.map(row => `<tr>
         <td><b>${Admin.esc(row.hoTen)}</b><br><small>${Admin.esc(row.donViCongTac || 'Người dạy')} · ${row.kinhNghiemNam} năm KN</small></td>

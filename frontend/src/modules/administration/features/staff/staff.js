@@ -174,6 +174,21 @@
       gioBatDau: row.querySelector('[data-from]').value,
       gioKetThuc: row.querySelector('[data-to]').value
     }));
+    const dayLabel = thu => thu === 8 ? 'Chủ nhật' : `Thứ ${thu}`;
+    for (let i = 0; i < body.lichRanhs.length; i++) {
+      const a = body.lichRanhs[i];
+      if (!a.gioBatDau || !a.gioKetThuc || a.gioKetThuc <= a.gioBatDau) {
+        toast(`Khung giờ ${i + 1} (${dayLabel(a.thu)}) cần có giờ kết thúc sau giờ bắt đầu.`, 'err');
+        return;
+      }
+      for (let j = i + 1; j < body.lichRanhs.length; j++) {
+        const b = body.lichRanhs[j];
+        if (a.thu === b.thu && a.gioBatDau < b.gioKetThuc && a.gioKetThuc > b.gioBatDau) {
+          toast(`Các khung giờ rảnh đang trùng nhau (${dayLabel(a.thu)}). Vui lòng kiểm tra lại.`, 'err');
+          return;
+        }
+      }
+    }
     body.khuVucIds = [...document.querySelectorAll('[data-region]:checked')].map(row => Number(row.dataset.region));
     await Admin.busy(event.target.querySelector('button[type=submit]'), async () => {
       await Admin.api(`/api/administration/staff/${currentProfile.userId}/profile`, 'PUT', body);

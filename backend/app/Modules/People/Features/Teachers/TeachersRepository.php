@@ -119,9 +119,29 @@ final class TeachersRepository
         }
     }
 
+    private static function assertUniqueFields(array $data, int $excludeUserId=0, int $excludeNsId=0): void
+    {
+        if (!empty($data['username']) && Store::one('SELECT account_id FROM account WHERE username=? FOR UPDATE',[$data['username']])) {
+            throw new ApiException(409,'Tên đăng nhập này đã được sử dụng. Vui lòng chọn tên khác.','USERNAME_EXISTS');
+        }
+        if (!empty($data['email']) && Store::one('SELECT user_id FROM users WHERE email=? AND user_id<>? FOR UPDATE',[$data['email'],$excludeUserId])) {
+            throw new ApiException(409,'Địa chỉ Email này đã được sử dụng bởi hồ sơ khác.','EMAIL_EXISTS');
+        }
+        if (!empty($data['sdt']) && Store::one('SELECT user_id FROM users WHERE sdt=? AND user_id<>? FOR UPDATE',[$data['sdt'],$excludeUserId])) {
+            throw new ApiException(409,'Số điện thoại này đã được sử dụng bởi hồ sơ khác.','PHONE_EXISTS');
+        }
+        if (!empty($data['maNs']) && Store::one('SELECT id FROM nhan_su_chuyen_mon WHERE ma_ns=? AND id<>? FOR UPDATE',[$data['maNs'],$excludeNsId])) {
+            throw new ApiException(409,'Mã nhân sự chuyên môn này đã tồn tại trong hệ thống.','STAFF_CODE_EXISTS');
+        }
+        if (!empty($data['cccd']) && Store::one('SELECT id FROM nhan_su_chuyen_mon WHERE cccd=? AND id<>? FOR UPDATE',[$data['cccd'],$excludeNsId])) {
+            throw new ApiException(409,'Số CCCD này đã được đăng ký bởi nhân sự khác.','CCCD_EXISTS');
+        }
+    }
+
     public static function create(array $data): int
     {
         return Store::transaction(function() use($data) {
+            self::assertUniqueFields($data);
             $values=[];
             foreach(self::USER_FIELDS as $key=>$column) $values[$column]=$data[$key];
             $values['nghe_nghiep']=$data['ngheNghiep'];
@@ -144,6 +164,7 @@ final class TeachersRepository
         Store::transaction(function() use($id,$userId,$data,$actor) {
             Store::one('SELECT user_id FROM users WHERE user_id=? FOR UPDATE',[$userId]);
             $before=Store::one('SELECT * FROM nhan_su_chuyen_mon WHERE id=? FOR UPDATE',[$id]);
+            self::assertUniqueFields($data,$userId,$id);
             if($actor!==null) $before+=['user'=>Store::one('SELECT * FROM users WHERE user_id=?',[$userId]),'relations'=>self::extras($id)];
             Store::update('users','user_id',$userId,$data,self::USER_FIELDS);
             $map=self::NS_FIELDS; unset($map['maNs']);
