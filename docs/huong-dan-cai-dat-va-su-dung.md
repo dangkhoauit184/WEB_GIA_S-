@@ -1,6 +1,6 @@
 # Hướng dẫn cài đặt và sử dụng EduCenter ERP cho thành viên nhóm
 
-Cập nhật 16/11/2026 (cài đặt, pull/push và bộ demo đủ sáu vai trò), áp dụng schema `005_operations_ready`. Đây là tài liệu thao tác duy nhất cho máy mới, máy đang dùng, chia sẻ dữ liệu, kiểm thử và triển khai. Đặc tả và thiết kế nằm trong [Thông tin đồ án](thong-tin-do-an.md).
+Cập nhật ngày 20/12/2026 cho schema `008_security_perf`. Máy mới bắt đầu từ mục 1. Máy có dữ liệu xem [nâng cấp an toàn](#db-cu) trước khi chạy bản mới.
 
 Đọc theo thứ tự: **cài công cụ → lấy repo → tạo cấu hình riêng → bật MySQL → cài DB mới hoặc phục hồi DB → cấp user API → bật PHP → tạo tài khoản web → kiểm tra**. Máy đã có dữ liệu đi thẳng đến [chạy hằng ngày](#hang-ngay) hoặc [nâng cấp DB](#db-cu).
 
@@ -152,7 +152,7 @@ pwsh -File database/scripts/run.ps1 -Action init -Container educenter-mysql -Env
 pwsh -File database/scripts/run.ps1 -Action check -Container educenter-mysql -EnvFile config/server.env
 ```
 
-`init` tự thực hiện schema → routines/triggers theo manifest → reference/policy → lịch sử applied001–005. Không chạy lần lượt từng file SQL bằng tay. Không cần chạy thêm migration sau init005. `check` phải không có dòng VI_PHAM khác0; CAN_XAC_NHAN cần đối chiếu nếu có dữ liệu lịch sử.
+`init` chỉ dùng cho DB rỗng. Công cụ nạp schema, routine và trigger theo manifest, dữ liệu tham chiếu và chính sách, rồi ghi các mốc 001–008. Chạy `check` và xử lý mọi `VI_PHAM` khác 0. Đối chiếu các dòng `CAN_XAC_NHAN` nếu có.
 
 Sau khi cài DB mới, làm tiếp bước 6 để bật PHP, rồi bước 7 để tạo Admin. Mở `/login`, đăng nhập Admin và tạo khóa học, nhập dữ liệu trung tâm trong `/app`.
 
@@ -190,7 +190,7 @@ Kiểm tra exit code ngay sau lệnh import: `$LASTEXITCODE` phải bằng0. Có
 docker exec educenter-mysql rm /tmp/educenter-restore.sql
 ```
 
-Nếu backup đang ở005, chạy check. Nếu ở001–004, thực hiện [quy trình nâng cấp](#db-cu) trên bản sao đã khôi phục. Sau đó tiếp tục bước 6 để tạo user API riêng. Không dùng seed-demo lên bản sao người dùng.
+Sau khi khôi phục, kiểm tra phiên bản trên bản sao. Nếu chưa đạt 008, làm theo [quy trình nâng cấp](#db-cu). Chạy `check` trước bước 6. Không dùng seed-demo lên bản sao dữ liệu thật.
 
 <a id="chay-web"></a>
 ## 6. Cấp user API rồi chạy PHP
@@ -228,6 +228,12 @@ Start bật lại DB, nối mạng, build PHP/Apache, composer install từ lock
 | http://localhost:8025/ | Hộp thư SMTP thử Mailpit |
 
 Health mong đợi success=true, timeZone=+07:00, isolationLevel=READ-COMMITTED. Doctor kiểm tra PHP/extensions, cấu hình production/JWT, user DB khác root, writable, migration005, timezone, SMTP và HTTP. Health/doctor đạt không đồng nghĩa đã có tất cả tính năng ERP.
+
+**Xác nhận phiên bản DB.** `doctor.php` chỉ kiểm tra mốc 005. Chạy truy vấn sau để xác nhận đủ tám mốc đến `008_security_perf` đều có trạng thái `applied`. Nếu còn `applying`, dừng và kiểm tra nguyên nhân.
+
+```sql
+SELECT version, status, applied_at FROM schema_migrations ORDER BY version;
+```
 
 <a id="tai-khoan"></a>
 ## 7. Tạo tài khoản web và sử dụng bản hiện có
@@ -294,7 +300,7 @@ Kiểm tra lần lượt 10 menu Admin gồm tổng quan, khóa học/xếp lớ
 
 Luồng thử nghiệp vụ trên DB thử là tạo người dạy → cập nhật chuyên môn/lịch rảnh/đơn giá → tạo khóa và lớp phù hợp → Admin xếp đăng ký vào lớp dù chưa đóng tiền → xem lịch và chỉnh buổi chưa dạy/xếp bù → duyệt nghỉ cả lớp hoặc chỉnh công → chốt/chi trả công → tra nhật ký. Đối soát chỉ nhận giao dịch `cho_xac_nhan` đã có nguồn sự kiện hợp lệ. Giao diện có thể in phiếu lương và lịch đang lọc qua hộp thoại In/Lưu PDF của trình duyệt.
 
-Danh mục phòng hiện lưu nhãn phòng trong `cau_hinh` với tiền tố `phong_hoc.` và đọc thêm nhãn đang dùng ở lớp/buổi học. Schema 005 giữ 43 bảng. Các giá trị check-in/out tuân theo chính sách đã chốt. Kỳ lương đã trả được bảo vệ khi mở khóa.
+Danh mục phòng hiện lưu nhãn phòng trong `cau_hinh` với tiền tố `phong_hoc.` và đọc thêm nhãn đang dùng ở lớp/buổi học. Schema 008 có 45 bảng. Online, Google Meet và Tại nhà học viên không phải phòng cơ sở. Các giá trị check-in/out tuân theo chính sách đã chốt. Kỳ lương đã trả được bảo vệ khi mở khóa.
 
 Kiểm chứng local 11/11 đạt 460 kiểm tra gồm 71 core, 81 API nền, 210 API Admin và 98 ca SQL trên DB thử, cùng nâng cấp/khôi phục thử. Kiểm tra trình duyệt đủ 10 màn Admin, 5 nhóm quyền và form đọc dữ liệu thật đạt. Chi tiết kiểm chứng ở mục 12.1 của đặc tả.
 
@@ -304,7 +310,7 @@ Sau khi cập nhật code trên `develop`, mở Docker Desktop và chạy `pwsh 
 
 Trong cổng tuyển sinh, xem Đăng ký khóa học hoặc mở Tuyển sinh & Ghép người dạy. Tiếp nhận yêu cầu, chọn hồ sơ học viên hoặc nhập liên hệ khách tư vấn, chọn môn/khối/hình thức/khu vực và tất cả khung giờ cần học. Khách tư vấn cần liên kết hồ sơ học viên/phụ huynh trước khi gửi đề xuất. Bấm Tìm người dạy, đối chiếu ứng viên, nhập học phí trọn khóa nếu đã tư vấn và gửi đề xuất. Bước 3 hiển thị phản hồi thật của từng bên, bước 4 chỉ hiện đề xuất đã được cả hai đồng ý. Admin tiếp tục xếp lớp qua màn Khóa học & Xếp lớp.
 
-Phụ huynh phản hồi đề xuất tại cổng Phụ huynh. Cổng phản hồi của người dạy thuộc phần triển khai của thành viên 3. Hợp đồng API và trạng thái ở mục 12.2 của đặc tả. Có thể kiểm tra đầy đủ API hai phía trên DB thử bằng suite `pwsh -File backend/scripts/test.ps1`. DB làm việc được đọc qua cấu hình riêng của từng máy; cập nhật này dùng schema 005 hiện có.
+Phụ huynh và người dạy phản hồi đề xuất trên cổng của mình. Xem hợp đồng API ở mục 12.2 của đặc tả. Kiểm tra cả hai phía bằng bộ test tại mục 10.
 
 #### Cổng Giáo vụ đầy đủ ngày 12/11/2026
 
@@ -323,11 +329,13 @@ Danh mục cơ sở cần được Admin tạo tại Danh mục & Cấu hình �
 
 Khi chọn người dạy, biểu mẫu hiển thị lịch rảnh đã đăng ký. Nếu trình duyệt hiển thị giờ kiểu AM/PM, 06:00 AM là 6 giờ sáng, 06:00 PM là 18 giờ. Khi lưu ngoài lịch rảnh, thông báo ghi khung giờ đã đăng ký của đúng thứ đang chọn. Khi chưa có cơ sở hoạt động, biểu mẫu hướng dẫn Admin bổ sung danh mục. Chi tiết ca có dữ liệu liên quan sẽ hiển thị nguyên nhân chặn xóa ngay khi mở ca.
 
-Các thao tác ở cổng này gọi API PHP và MySQL 005. Máy đã cài 005 chỉ cần chạy server hiện có. Nội dung mẫu trong index phục vụ đối chiếu giao diện. Dữ liệu cổng Giáo vụ lấy từ DB riêng của từng máy. Hợp đồng API và kiểm chứng nằm ở mục 12.3 của đặc tả.
+Giáo vụ sử dụng API PHP trên MySQL 008. Khi chuyển buổi học về nhà học viên, bỏ cả cơ sở và phòng. Khi duyệt đổi lịch, đối chiếu ngày, giờ bắt đầu và kết thúc của cả lịch hiện tại lẫn lịch đề xuất. Nếu lịch đã qua hoặc trùng ca khác cùng lớp, từ chối đơn và yêu cầu đề xuất lại.
 
 ### Kiểm tra cổng Giáo viên
 
-Đăng nhập tại `http://localhost:5000/login` bằng tài khoản Giáo viên được cấp. Với bộ demo tại mục 7.3, dùng **demo_giaovien**, mật khẩu **Demo@123**. PHP mở giao diện Giáo viên tại `/app`. Máy đã chạy schema 005 có thể dùng trực tiếp các API mới.
+Đăng nhập tại `http://localhost:5000/login` bằng tài khoản Giáo viên được cấp. Với bộ demo tại mục 7.3, dùng **demo_giaovien**, mật khẩu **Demo@123**. PHP mở giao diện Giáo viên tại `/app`.
+
+Khi check-in trước giờ bắt đầu hoặc từ giờ kết thúc trở đi, hệ thống nhắc người dạy về khung tính công. Chỉ thời gian có mặt giao với lịch được tính. Khi chọn vắng, cả Giáo viên, Gia sư và Trợ giảng vẫn có thể ghi nhận xét buổi học. Điểm bài tập, nhận xét bài tập, mức tiếp thu và thái độ được xóa và khóa.
 
 Tổng quan có ca hôm nay và bảng phân công của tuần hiện tại từ Thứ Hai đến Chủ Nhật, lấy ngày từ máy chủ. Bấm Xem thời khóa biểu tuần để mở đúng tuần đang hiển thị. Đơn đổi lịch kiểm tra ngay giờ kết thúc sau giờ bắt đầu và thời điểm đề xuất còn ở tương lai. Điều chỉnh công và hạn nộp bài dùng hai ô ngày/giờ, nhập giờ HH:mm. Lỗi hiển thị dưới trường đang sai.
 
@@ -343,7 +351,7 @@ Nếu chưa thấy ca, kiểm tra phân công cho đúng người trong lịch c
 
 ### 7.3. Dữ liệu demo trong DataGrip
 
-Bộ demo dùng schema 005, tự tạo tài khoản Admin và dữ liệu cho sáu vai trò. Mở `database/seeders/demo-thu-cong.sql` bằng kết nối MySQL root local, chọn schema `trung_tam_gia_su` và SQL dialect **MySQL**. Trong Database Explorer, bấm chuột phải vào schema → **SQL Scripts → Run SQL Script** rồi chọn file này. File cài thủ tục `sp_demo_educenter` và gọi `THEM` một lần. [Cách chạy file SQL trong DataGrip](https://www.jetbrains.com/help/datagrip/run-sql-files.html).
+Bộ demo dùng schema 008, tự tạo tài khoản Admin và dữ liệu cho sáu vai trò. Mở `database/seeders/demo-thu-cong.sql` bằng kết nối MySQL root local, chọn schema `trung_tam_gia_su` và SQL dialect **MySQL**. Trong Database Explorer, bấm chuột phải vào schema → **SQL Scripts → Run SQL Script** rồi chọn file này. File cài thủ tục `sp_demo_educenter` và gọi `THEM` một lần. [Cách chạy file SQL trong DataGrip](https://www.jetbrains.com/help/datagrip/run-sql-files.html).
 
 Sau lần chạy đầu, chỉ cần chọn và chạy **một lệnh CALL** tương ứng trong Query Console. Tên schema đang chọn phải là `trung_tam_gia_su`.
 
@@ -569,7 +577,7 @@ pwsh -File database/scripts/run.ps1 -Action migrate -Container educenter-mysql -
 pwsh -File database/scripts/run.ps1 -Action check -Container educenter-mysql -EnvFile config/server.env
 ```
 
-Chỉ tiếp tục lệnh sau khi lệnh trước thành công. Migrate nhận gốc/001/002/003/004 và nâng phần còn thiếu lên005; đã005 thì chỉ kiểm tra, không ALTER lại. `applied_at` cũ được giữ. Nếu còn applying, gặp version lạ hoặc VI_PHAM, giữ ứng dụng dừng để xử lý; DDL MySQL tự COMMIT, không xóa marker để chạy lại.
+Sau mỗi bước, chỉ tiếp tục khi bước trước thành công. Lệnh migrate áp dụng các mốc còn thiếu đến 008. Nếu 008 đã áp dụng, công cụ kiểm tra và không chạy lại migration. `applied_at` cũ được giữ. Nếu còn applying, gặp version lạ hoặc VI_PHAM, giữ ứng dụng dừng để xử lý; DDL MySQL tự COMMIT, không xóa marker để chạy lại.
 
 Khi mọi kiểm tra đạt:
 
@@ -615,7 +623,9 @@ docker compose run --rm --no-deps backend composer test
 pwsh -File backend/scripts/test.ps1
 ```
 
-Structure chỉ đọc source/hash. Composer test chạy PHP core không ghi DB. Test.ps1 tạo container/network/DB dùng một lần, chạy PHP/API, 6 suite SQL, kiểm tra nâng cấp003/004→005 và backup/restore, rồi dọn tài nguyên của chính lượt test. Không cấu hình test với DB làm việc.
+Structure chỉ đọc source/hash. Composer test chạy PHP core không ghi DB. Test.ps1 tạo container/network/DB dùng một lần, chạy PHP/API, 6 suite SQL, kiểm tra nâng cấp 003/004 → 008 và backup/restore, rồi dọn tài nguyên của chính lượt test. Không cấu hình test với DB làm việc.
+
+**Kiểm tra trình duyệt.** Trên DB demo cô lập, đăng nhập lần lượt sáu vai trò. Mở các mục menu ở 1440 × 900 và kiểm tra lại bố cục ở 375 × 812. Ghi riêng lỗi JavaScript, HTTP và tràn ngang. Thử check-in sớm, đúng giờ và muộn, chuyển điểm danh vắng rồi có mặt, chuyển ca về nhà và mở hộp thoại duyệt lịch. Xem [kết quả gần nhất](thong-tin-do-an.md#tien-do).
 
 Các suite SQL: integrity11, regressions8, attributes20, workflows12, business_rules27, operations_ready20, tổng98 tình huống. Demo có 8 users, tài khoản bị khóa, chỉ seed trên DB tên kết thúc `_test`. Suite có COMMIT nên không chạy vào dữ liệu thật. Integration PHP còn yêu cầu TEST_WITH_DB=1. Muốn thử SQL riêng phải tạo DB `_test` rỗng, init → seed-demo → test → check với một file env thử riêng.
 
@@ -648,6 +658,12 @@ Mở một Terminal khác để chạy lệnh tiếp theo. Khi muốn trở lạ
 
 <a id="deploy"></a>
 ## 11. Triển khai public khi hoàn thiện BE/FE
+
+**Đăng nhập Google.** Đặt `GOOGLE_CLIENT_ID` cho đúng môi trường và khai báo nguồn web tương ứng. Kiểm tra `GET /api/auth/google/config`. Phụ huynh mới cần đăng ký email trước khi dùng Google. Tài khoản dùng email tạm cần cập nhật địa chỉ thật để nhận OTP.
+
+**SePay VietQR.** Cấu hình riêng `SEPAY_ENABLED`, `SEPAY_ACCOUNT_NO`, `SEPAY_PUBLIC_URL`, `SEPAY_RECONCILE_USER_ID` và `SEPAY_API_KEY`. Dùng ID người dùng Admin cho đối soát. Giữ khóa trong biến môi trường. Cấu hình webhook HTTPS tại `POST /api/finance/tuition/sepay/webhook`. Kiểm tra trạng thái qua `GET /api/finance/tuition/sepay/status` với tài khoản được cấp quyền. Chỉ xác nhận thanh toán sau khi đối chiếu phiếu thu với giao dịch. Kết quả kiểm thử mô phỏng không chứng minh tiền đã về.
+
+**Trước khi phát hành.** Kiểm tra nhánh Railway theo dõi và cơ chế tự triển khai trước khi push hoặc merge. Cần xác nhận của chủ dự án trước khi kích hoạt triển khai production. Sau khi triển khai, đối chiếu mã commit, kiểm tra `/api/health`, `/login` và sáu cổng bằng dữ liệu demo được phép sử dụng.
 
 Hiện có cấu hình release, chưa cấp VPS/domain/chứng chỉ/SMTP thật hoặc merchant thanh toán. Chỉ triển khai khi có tài nguyên của nhóm và các luồng ứng dụng đã nghiệm thu.
 
@@ -752,7 +768,7 @@ docker compose exec -T backend php spark educenter:email-status
 
    - Trên Windows local/server, có thể tạo **Task Scheduler** lặp mỗi 5 phút gọi:
      `docker compose -f D:\WEB\compose.yaml exec -T backend php spark educenter:email-worker --limit=20`
-   - Nếu nâng cấp DB đã có từ 006, chạy thêm chỉ mục cộng thêm `database/migrations/007_email_queue_index.sql` và nạp lại `database/triggers/payments.sql` (không ảnh hưởng dữ liệu cũ).
+   - Với DB cũ, thực hiện [quy trình nâng cấp](#db-cu) đến 008. Mốc 007 thêm chỉ mục hàng đợi email. Không chạy lẻ migration trên DB đang sử dụng.
 
 ### 11.3. Làm mới bộ dữ liệu trình diễn cho tất cả vai trò (`lam-moi-du-lieu-mau.sql`)
 

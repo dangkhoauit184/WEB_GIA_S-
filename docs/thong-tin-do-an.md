@@ -1,6 +1,6 @@
 # Thông tin và đặc tả tổng hợp đồ án EduCenter ERP
 
-Cập nhật quy tắc phối hợp nhóm ngày 11/11/2026. Phần kỹ thuật và kết quả kiểm chứng giữ mốc code trên main sau PR #8, schema `005_operations_ready`, đặc tả gốc và các xác nhận nghiệp vụ của chủ đồ án đến ngày 09/11/2026; bổ sung phân công theo cổng sử dụng tại mục 10.1. Đây là nguồn đặc tả hiện hành duy nhất. Cách tải/cài/chạy/chia sẻ môi trường ở [Hướng dẫn cài đặt và sử dụng](huong-dan-cai-dat-va-su-dung.md).
+Đặc tả EduCenter ERP · IS207 · Nhóm ALLINONE · Cập nhật ngày 20/12/2026 theo nhánh `develop`, mã ứng dụng `47b956a`, schema `008_security_perf`. Xem [hướng dẫn cài đặt và sử dụng](huong-dan-cai-dat-va-su-dung.md). Các ghi nhận có ngày trước mốc này mô tả lịch sử phát triển.
 
 Tài liệu mô tả cả thiết kế mục tiêu và phần đã triển khai; các nhãn **đã có**, **còn phải làm**, **lịch sử** dùng để tránh nhầm DB/prototype với một website hoàn chỉnh. Không áp dụng lại quy tắc cũ từ Word, demo hoặc Figma khi khác quyết định hiện hành.
 
@@ -19,7 +19,7 @@ Tài liệu mô tả cả thiết kế mục tiêu và phần đã triển khai;
     - [Phân công 3 người và quy tắc phối hợp API](#quy-tac-phoi-hop)
 11. [Lịch sử và tài liệu nguồn](#lich-su)
 12. [Chi tiết API quản trị](#api-quan-tri)
-13. [Từ điển dữ liệu toàn bộ 43 bảng](#tu-dien-du-lieu)
+13. [Từ điển dữ liệu toàn bộ 45 bảng](#tu-dien-du-lieu)
 14. [Danh mục 20 routine và 57 trigger](#routine-trigger)
 
 <a id="tong-quan"></a>
@@ -137,7 +137,7 @@ Luồng tuyển sinh/điều phối được triển khai trong feature Admissio
 ### 4.3. Chốt học phí, thông báo và thanh toán
 
 1. Giáo vụ đối chiếu khóa/đăng ký, lập hoa_don nhap gắn dang_ky_khoa_hoc_id, tổng bằng hoc_phi_snapshot, không cần giả tháng/năm hoặc lớp để lập hóa đơn.
-2. Phát hành kèm phat_hanh_boi/luc. DB tạo thong_bao cho phụ huynh, chống trùng theo hóa đơn; FE/worker sẽ hiển thị/gửi khi được viết.
+2. Khi phát hành hóa đơn, lưu người và thời điểm phát hành. DB tạo thông báo theo hóa đơn. Phụ huynh xem trên web, worker xử lý email nếu được cấu hình.
 3. Phụ huynh mở hóa đơn của đúng con. BE tạo giao_dich_truc_tuyen với số dư phải thu, VND, mã yêu cầu duy nhất, provider/order id khi có; khởi tạo chưa phải tiền đã nhận.
 4. Phụ huynh thanh toán qua adapter ngân hàng/cổng thật ở bước tích hợp. Redirect từ trình duyệt hoặc bấm “đã chuyển” chỉ để hiển thị/chờ đối soát, không được tự tăng da_thu.
 5. Webhook phải kiểm chữ ký, merchant, order, amount, currency và kết quả với provider trước xử lý. su_kien_thanh_toan lưu provider/event unique + hash payload; lưu event không tự sinh phiếu thu.
@@ -190,9 +190,9 @@ Mở khóa: sp_mo_khoa_cong(id,admin,ly_do) chỉ nhận da_chot chưa trả, ch
 
 Thông báo web lưu thong_bao; trạng thái đọc tự tính từ doc_luc, không ghi trực tiếp da_doc. Có khóa chống trùng theo người/nguồn; DB 005 sinh thông báo phát hành hóa đơn/phiếu thu. Các sự kiện phân công/đổi lịch/đơn nghỉ/học vụ sẽ do BE tạo phù hợp.
 
-Email có cờ gửi, số lần thử, trạng thái/lỗi, thời điểm gửi/thử gần nhất/thử tiếp. Worker còn phải viết: chọn thông báo cần gửi, gửi SMTP, lưu trạng thái/retry có kiểm soát; không gửi mạng trong transaction trigger. Mailpit hiện chỉ là SMTP thử.
+Worker `php spark educenter:email-worker` lấy thông báo cần gửi, gửi qua SMTP và lưu trạng thái, lỗi và lần thử tiếp theo. Mailpit dùng để kiểm tra local. Production cần SMTP và lịch chạy riêng.
 
-audit_log ghi actor, hành động, bảng/id, dữ liệu trước/sau, metadata; dùng cả thu hồi token. Không xóa audit token còn hiệu lực. Không ghi mật khẩu/token nguyên văn vào log. Dashboard/report cần học viên/lớp, học phí/công nợ, công dạy/lương theo quyền; báo cáo lương chỉ Admin. In hóa đơn/báo cáo, xuất dữ liệu và mail thật là phần còn phải làm.
+Audit lưu người thao tác, đối tượng, hành động và dữ liệu trước/sau đã che thông tin nhạy cảm. Kiểm tra phiên dựa trên `account.session_version` và `account.revoked_tokens_json`. Chỉ Admin xem lương. Báo cáo hỗ trợ CSV và XLSX.
 
 <a id="kien-truc"></a>
 ## 5. Cấu trúc mã nguồn và MVC
@@ -219,7 +219,7 @@ Compose local bind repo và dùng DB hiện có; image release chứa backend/sh
 <a id="database"></a>
 ## 6. Thiết kế database
 
-Nguồn thực thi: [schema.sql](../database/schema.sql), [install-order.json](../database/install-order.json), routines/, triggers/, migrations/, seeders/, checks.sql. Hiện có **43 bảng,5 function,15 procedure,57 trigger**. Cột/PK/FK/check/index đầy đủ ở [mục 13](#tu-dien-du-lieu); code SQL là căn cứ khi thay đổi.
+Nguồn thực thi: [schema.sql](../database/schema.sql), [install-order.json](../database/install-order.json), routines/, triggers/, migrations/, seeders/, checks.sql. Hiện có **45 bảng, 110 khóa ngoại khai báo trong bảng, 5 function, 15 procedure và 57 trigger**. Cột/PK/FK/check/index đầy đủ ở [mục 13](#tu-dien-du-lieu); code SQL là căn cứ khi thay đổi.
 
 | Nhóm dữ liệu | Bảng |
 | --- | --- |
@@ -228,6 +228,7 @@ Nguồn thực thi: [schema.sql](../database/schema.sql), [install-order.json](.
 | Hồ sơ | nhan_vien, nhan_su_chuyen_mon, hoc_vien |
 | Năng lực/địa bàn/lịch rảnh | nhan_su_mon, nhan_su_khu_vuc, nhan_su_lich_ranh |
 | Tuyển sinh/ghép | yeu_cau_hoc, yeu_cau_lich, de_xuat_nhan_su |
+| Tuyển ca | de_xuat_tuyen_ca, ung_tuyen_ca |
 | Khóa/đăng ký/giá giờ | khoa_hoc, dang_ky_khoa_hoc, lich_su_don_gia_gio |
 | Lớp/lịch/ca | lop_hoc, lop_hoc_vien, lich_hoc, buoi_hoc, phan_cong_buoi_hoc |
 | Đơn và bù | don_xin_nghi, yeu_cau_nghi_lop, hoc_bu_hoc_vien, dieu_chinh_cong |
@@ -273,7 +274,7 @@ Kết nối ghi READ COMMITTED, transaction ngắn, khóa đúng thứ tự, ret
 
 ### 7.1. Thứ tự cài DB mới
 
-run.ps1 -Action init chỉ nhận database rỗng: tạo DB nếu thiếu → schema.sql → ghi001–005 applying → nạp **đúng manifest** → seeders/001_reference.sql →004_business_policy.sql →005_operations_policy.sql → đánh dấu applied. Sau đó Action check chạy checks.sql. Không chạy ALTER migration trên schema mới đã005.
+run.ps1 -Action init chỉ nhận database rỗng: tạo DB nếu thiếu → schema.sql → ghi 001–008 applying → nạp **đúng manifest** → seeders/001_reference.sql →004_business_policy.sql →005_operations_policy.sql → đánh dấu applied. Sau đó Action check chạy checks.sql. Không chạy ALTER migration trên schema mới đã ở 008.
 
 Manifest hiện hành theo thứ tự:
 
@@ -295,7 +296,7 @@ Routine/helper phải có trước trigger gọi nó. Không tạo thêm file SQ
 
 ### 7.2. Nâng DB cũ
 
-Backup/restore thử → preflight theo baseline → migrations còn thiếu001→002→003→004→005 → nạp module mới → policy giới hạn đúng phần cần đổi → applied chỉ với bản ghi applying → checks. Không reseed toàn bộ ma trận quyền vào DB đã có người dùng. Đã005 thì migrate chỉ kiểm tra, giữ dữ liệu và applied_at; version lạ hoặc applying thì dừng.
+Backup/restore thử → preflight theo baseline → migrations còn thiếu từ 001 đến 008 → nạp module mới → policy giới hạn đúng phần cần đổi → applied chỉ với bản ghi applying → checks. Không reseed toàn bộ ma trận quyền vào DB đã có người dùng. Đã ở 008 thì migrate chỉ kiểm tra, giữ dữ liệu và applied_at; version lạ hoặc applying thì dừng.
 
 MySQL DDL tự COMMIT, không có cam kết rollback cả migration. Lỗi giữa chừng cần đọc tiến độ/backup và sửa có kế hoạch, không xóa marker, --force hoặc import schema.sql đè DB cũ. SQL gốc ở reference/database/schema-original.sql có DROP DATABASE, chỉ tham khảo.
 
@@ -325,6 +326,8 @@ Action check đọc số object/version và dữ liệu vi phạm: lệch số d
 | --- | --- |
 | Health/manifest | GET /api/health, /health, /api |
 | Auth | /api/auth hoặc /api/administration/auth: POST login/logout, GET me, GET/PUT me/profile, PUT/POST change-password |
+| Google | GET `/api/auth/google/config`, POST `/api/auth/google` |
+| SePay | GET `/api/finance/tuition/sepay/status`, POST `/api/finance/tuition/sepay/webhook` |
 | Phụ huynh | /api/people/parents: GET/POST, GET/PUT /:id |
 | Học viên | /api/people/students: GET/POST, GET/PUT/DELETE /:id; DELETE soft delete |
 | Người dạy | /api/people/teachers, /api/people/tutors: GET/POST, GET/PUT /:id, GET /match |
@@ -365,35 +368,40 @@ Ngày 18/11/2026 bổ sung và đồng bộ menu hồ sơ, sửa thông tin cá 
 
 | Phần | Đã có | Còn phải làm |
 | --- | --- | --- |
-| DB/server | Schema 005 + cộng dồn 006 (`de_xuat_tuyen_ca`, `ung_tuyen_ca`), migration/seed/check, Docker PHP/MySQL, SMTP local, backup/restore, release config | Vận hành public, dịch vụ ngoài và kiểm thử tải/thực tế |
+| DB/server | Schema 008, Docker PHP/MySQL, kiểm tra nâng cấp và khôi phục | Đối chiếu phiên bản DB và mã triển khai trước khi phát hành |
 | PHP nền | Auth/JWT/scope, hồ sơ, lớp/lịch, matching, Catalog/Permissions; Admin-only xếp lớp và che lương ở các API liên quan | Tiếp tục kiểm chứng scope theo từng luồng/cơ sở khi nghiệm thu |
 | Administration | Cổng Admin 10 màn theo prototype đã chốt, khóa/cấu hình, tài khoản/quyền, nhân sự/hồ sơ, audit | Nghiệm thu cùng chủ đồ án |
 | Khóa/tuyển sinh | CRUD khóa, giữ giá đăng ký, Admin xếp lớp độc lập tiền; Admissions tiếp nhận, ghép, đề xuất, API phản hồi theo người và bàn giao Admin | Nghiệm thu đăng ký khóa theo phạm vi Phụ huynh |
 | Học vụ/nghỉ/bù | Admin giám sát và duyệt nghỉ cả lớp; Giáo vụ xem lịch/lớp/sĩ số, xếp/sửa ca (chặn xếp Gia sư thuần vào lớp nhóm), đăng tuyển ca/duyệt ứng tuyển, duyệt nghỉ cá nhân và lưu bù theo thỏa thuận | Kiểm thử nghiệm thu liên thông đa vai trò |
-| Tài chính/công | Hóa đơn trọn khóa, công nợ/phiếu thu; Admin đối soát thủ công, cấu hình QR mặc định; adapter checkout/webhook payOS có kiểm chứng; công/đơn giá/chốt/trả/mở khóa | Cấp credentials và nghiệm thu payOS thực tế |
+| Học phí và công lương | Hóa đơn trọn khóa, VietQR, SePay, payOS, đối soát Admin, chốt công và chi trả | Nghiệm thu thanh toán thật khi được phép |
 | Thông báo | Dữ liệu, trigger học phí (`co_gui_email=1`), SMTP/Mailpit, thông báo web theo người dùng, Worker CLI (`php spark educenter:email-worker`) với template HTML tiếng Việt, nhắc lịch chống trùng, claim `SKIP LOCKED` + lease và retry backoff | Cấu hình SMTP thật và bật cron/Task Scheduler khi triển khai public |
 | FE | Đủ 6 cổng kết nối API PHP/MySQL thật: Admin, Giáo vụ, Phụ huynh, Giáo viên, Gia sư, Trợ giảng; màn hình `Báo cáo & Xuất dữ liệu` cho Admin; dùng chung `AccountUI` cho hồ sơ/lịch rảnh; giao diện gốc ở docs/demo/index.html | Kiểm thử nghiệm thu trình duyệt và responsive cuối kỳ |
 | Báo cáo/nộp bài | Dashboard Admin, 3 báo cáo chi tiết (Chuyên cần, Doanh thu khóa học & cơ sở, Hiệu suất lớp) kèm xuất CSV (UTF-8 BOM) và Excel `.xlsx` (`openspout/openspout`) chống formula injection, in phiếu công/lương và lịch đang lọc | Kịch bản trình diễn cuối kỳ |
 
-Phạm vi local ngày 11/11/2026 theo mục 12.1. Phần Admin đã nối API thật gồm xếp lớp, đối soát tiền, công/lương và lịch. Các feature có nhiều cổng tiếp tục giữ `planned` cho luồng còn thiếu trong manifest. Các số liệu trên dashboard lấy DB của máy đang chạy.
+**Bản kiểm chứng ngày 20/12/2026**
 
-Các việc tiếp theo đi theo phân công nhóm gồm nghiệm thu đăng ký khóa và tích hợp payOS thực tế, cổng Gia sư/Trợ giảng, báo cáo/mail và kiểm thử liên thông trước triển khai public. Tiến độ Giáo vụ ngày 12/11 nằm tại mục 12.3. Chỉ triển khai tiếp trong phạm vi được giao.
+Hai commit trên `develop` gồm `580778e` (33 file TV1/TV2) và `47b956a` (5 file sửa bổ sung và kiểm thử). Mốc này phản ánh bản local. Cần đối chiếu riêng commit chạy trên Railway.
 
-Kết quả đã ghi nhận08/11/2026 trên nền005:
+| Luồng | Hành vi cần giữ |
+| --- | --- |
+| Tài khoản | Phụ huynh đăng ký bằng email thật. Google Sign-In xác minh danh tính ở server. Người dùng tự đổi hoặc đặt lại mật khẩu không được dùng lại mật khẩu hiện tại. |
+| Xếp lịch | Địa điểm lấy theo từng buổi. Ca tại nhà không gắn phòng cơ sở. Khi chuyển từ cơ sở về nhà, xóa cả hai lựa chọn. |
+| Duyệt đổi lịch | Giáo vụ đối chiếu hai khung giờ. API từ chối thời điểm đã qua và ca trùng cùng lớp bằng HTTP 409. |
+| Chấm công | Cảnh báo khi check-in sớm cùng ngày hoặc từ giờ kết thúc trở đi. Vẫn lấy giờ server và chỉ tính phần giao với lịch. Kỳ đã khóa xử lý theo trạng thái ca. |
+| Sổ buổi học | Hai trạng thái vắng đều khóa điểm, nhận xét bài tập, mức tiếp thu và thái độ. Vẫn cho ghi nhận xét buổi học. |
 
-| Bộ kiểm tra | Số đạt |
-| --- | ---: |
-| PHP core | 71 |
-| API/HTTP/MySQL nền | 81 |
-| API quản trị | 103 |
-| SQL001–003 | 51 |
-| SQL nghiệp vụ004 | 27 |
-| SQL vận hành005 | 20 |
-| Tổng | 353 |
+| Phạm vi | Kết quả đã chạy trên môi trường cô lập |
+| --- | --- |
+| Cấu trúc và cú pháp | 3/3 hash, 6 module, 22 feature, 256 file PHP và 38 file JavaScript đạt |
+| PHP | 149 core + 896 tích hợp HTTP/MySQL + 470 quản trị = **1.515 kiểm tra đạt** |
+| SQL | 11 integrity + 8 regressions + 20 attributes + 12 workflows + 27 business_rules + 20 operations_ready = **98 tình huống đạt** |
+| Vòng đời DB | Cài mới 008, nâng 003/004 lên 008, chạy lại migration, kiểm tra demo và khôi phục bản sao đạt |
+| Edge | 56 lượt điều hướng gồm lối tắt. Admin 18, Giáo vụ 15, Giáo viên 6, Gia sư 6, Trợ giảng 6, Phụ huynh 5. Kiểm tra bố cục ở 375 × 812 sau khi mở mục trên desktop. |
+| Kiểm tra riêng | 10 trường hợp cảnh báo check-in, sự kiện input trên mẫu điểm danh, hộp thoại duyệt lịch với phản hồi mô phỏng |
 
-Còn có 220 file PHP lint, Composer lock, structure/hash, cài mới và nâng003/004→005, giữ giá trị/applied_at cũ, migration lặp không đổi dữ liệu, từ chối init DB không rỗng. Backup dữ liệu thật đã khôi phục/nâng thử, đối chiếu hash rồi mới áp dụng005; có bản backup sau005 đã verify. DB local thời điểm kiểm tra43 bảng/57 trigger/20 routine, không VI_PHAM và CAN_XAC_NHAN khác0.
+**Giới hạn nghiệm thu.** Lượt duyệt menu chưa bao phủ mọi thao tác ghi dữ liệu. SePay và payOS được thử bằng dữ liệu mô phỏng. Chưa xác nhận giao dịch ngân hàng thật, SMTP và lịch worker production hoặc đăng nhập Google bằng tài khoản thật trong lượt này.
 
-Script MySQL đã thử trên container/volume riêng: tạo mới, dừng/bật giữ dữ liệu, từ chối tự khởi tạo khi chỉ còn volume. Apache configtest, Caddy validate, Compose release, image application build và doctor PHP/MySQL/SMTP/HTTP đạt. Không thử thanh toán ngân hàng thật, gửi mail người thật, cấp chứng chỉ public hoặc kiểm chứng tải đồng thời. Các con số là bằng chứng của phiên bản/thời điểm đó; chạy lại kiểm tra khi source thay đổi, không xem là chứng nhận mọi feature đã hoàn thiện.
+**Trước khi phát hành.** Đối chiếu thay đổi trong PR `develop → main`, kiểm tra cấu hình tự triển khai, xin xác nhận trước khi triển khai production. Sau đó kiểm tra phiên bản, sức khỏe API và năm luồng demo gồm tuyển sinh đến xếp lớp, hóa đơn đến đối soát, sổ buổi đến chấm công, đổi lịch và nghỉ cả lớp, nghỉ cá nhân đến học bù.
 
 <a id="quy-tac-phoi-hop"></a>
 ### 10.1. Phân công 3 người và quy tắc phối hợp API
@@ -454,6 +462,9 @@ Các mục dưới đây được chủ đồ án ghi nhận để tổng hợp 
 | 003_attribute_review | Bỏ học viên dư ở chi tiết hóa đơn, da_doc tự tính, tách lý do từ chối, metadata/phản hồi/timestamp,51 SQL cases |
 | 004_business_rules | Thêm5 bảng khóa/đăng ký/giá giờ/nghỉ lớp/bù cá nhân,41 bảng; phút công giao lịch, Admin lương, thu trọn khóa |
 | 005_operations_ready | Thêm intent/event thanh toán,43 bảng; thông báo, dấu vết xếp lớp, check-in đơn giản không giới hạn |
+| 006_shift_recruitment | Thêm đề xuất tuyển ca và ứng tuyển ca, tổng 45 bảng |
+| 007_email_queue_index | Thêm chỉ mục hàng đợi gửi email trên thong_bao |
+| 008_security_perf | Phiên và thu hồi token, metadata giao dịch, chỉ mục hóa đơn, thanh toán và audit |
 | PHP migration | Thay Node/Express bằng CodeIgniter 4, giữ bcrypt/DB, auth/API/portal/CI; PR #5 |
 | Quản trị API | Catalog/Permissions, version ma trận/audit, PR #6 |
 | DB 004 và DB/server005 | PR #7 và PR #8 đã merge; hai file tài liệu hiện hành thay nhóm Markdown rời cũ |
@@ -472,7 +483,7 @@ Nguồn giữ nguyên byte:
 <a id="api-quan-tri"></a>
 ## 12. Chi tiết API quản trị hiện có
 
-Các route cần `Authorization: Bearer <token>`. Response dùng `{success:true,data:...}`; lỗi có `code` và `message`. Mô tả API hiện có trên nền PHP/CodeIgniter và schema 005.
+Các route cần `Authorization: Bearer <token>`. Response dùng `{success:true,data:...}`; lỗi có `code` và `message`. Mô tả API hiện có trên nền PHP/CodeIgniter và schema 008.
 
 ### Hồ sơ và mật khẩu cá nhân
 
@@ -482,10 +493,10 @@ Ngày 19/11/2026, hộp thoại hồ sơ dùng `margin:auto` cùng bố cục d�
 
 Ngày 19/11/2026 tích hợp commit QR/đăng ký khóa từ develop và sửa luồng xác nhận. Xóa QR giả dự phòng, số tài khoản viết cứng, tùy chọn cổng chưa tích hợp và nhánh để Phụ huynh tự mượn quyền Admin xác nhận tiền. Trang công khai đăng ký xong chuyển đến hóa đơn trong cổng Phụ huynh để dùng một luồng thanh toán.
 
-- `GET/POST /api/finance/tuition/bank-accounts`, `PUT /:id`, `POST /:id/default` chỉ Admin. Dữ liệu lưu trong `cau_hinh` namespace `payment.bank.*` trên schema 005, có audit và khóa giao dịch. Một khóa mặc định duy nhất; không ngừng dùng tài khoản mặc định trước khi chọn tài khoản khác. Không cần DDL mới.
+- `GET/POST /api/finance/tuition/bank-accounts`, `PUT /:id`, `POST /:id/default` chỉ Admin. Dữ liệu lưu trong `cau_hinh` namespace `payment.bank.*` trên schema 008, có audit và khóa giao dịch. Một khóa mặc định duy nhất; không ngừng dùng tài khoản mặc định trước khi chọn tài khoản khác. Không cần DDL mới.
 - `GET /api/people/parents/invoices/:id/payment-qr` kiểm tra sở hữu hóa đơn, trạng thái phát hành và số dư. Payload NAPAS gồm BIN, số tài khoản, VND, số dư và nội dung `EDUHD<id>`, CRC-16/CCITT-FALSE. Ảnh SVG tạo offline bằng [Endroid QR Code](https://github.com/endroid/qr-code), không gửi thông tin tài khoản sang dịch vụ ảnh QR ngoài. Đối chiếu payload với [vector của thư viện VietQR](https://github.com/xuannghia/vietnam-qr-pay).
 - Phiếu QR có chữ ký HMAC để ràng buộc phụ huynh, hóa đơn, số tiền và tài khoản nhận. `POST /api/people/parents/payments` chỉ nhận kênh VIETQR_NAPAS, số tiền đúng và paymentToken hợp lệ. Thông tin nhận tiền lúc mở QR được lưu trong audit của giao dịch để đối soát nếu tài khoản mặc định thay đổi. Gửi lặp trả cùng thông báo đang chờ; Phụ huynh không thể tự xác nhận thu.
-- Khi chưa bật payOS, Admin đối chiếu ngân hàng và dùng API xác nhận hiện có để lập phiếu thu, cập nhật công nợ/thông báo. QR không tự chứng minh tài khoản thật thuộc Trung tâm; Admin phải xác minh người nhận trước khi dùng. Tài khoản DEMO có nhãn rõ và không sinh QR chuyển tiền.
+- Khi đối soát thủ công, Admin đối chiếu ngân hàng và dùng API xác nhận hiện có để lập phiếu thu, cập nhật công nợ/thông báo. QR không tự chứng minh tài khoản thật thuộc Trung tâm; Admin phải xác minh người nhận trước khi dùng. Tài khoản DEMO có nhãn rõ và không sinh QR chuyển tiền.
 
 #### Tải QR và đối soát payOS (19/11/2026)
 
@@ -493,7 +504,7 @@ Ngày 19/11/2026 tích hợp commit QR/đăng ký khóa từ develop và sửa l
 - `POST /api/people/parents/invoices/:id/checkout` chỉ nhận hóa đơn thuộc phụ huynh đang đăng nhập, lấy số dư từ DB, dành một orderCode ổn định và gọi SDK payOS chính thức. QR trả về phải khớp ngân hàng/tài khoản mặc định, VND, số tiền và mã nội dung. Mã động theo hóa đơn là mã thanh toán chính; ảnh tĩnh được quản lý để lựa chọn tài khoản. Không thể ép số tiền hóa đơn vào một ảnh QR tĩnh có sẵn.
 - Admin có thể hủy yêu cầu chưa nhận tiền qua `POST /transactions/:id/cancel-payos` sau khi payOS xác minh hủy và số tiền nhận bằng 0; yêu cầu đã nhận tiền không được hủy bằng luồng này. Cùng hóa đơn đang chờ dùng lại một intent; snapshot tài khoản không đổi khi Admin thay QR mặc định. Các API ngoài mạng chạy ngoài transaction DB, có timeout và không đổi orderCode sau lỗi. Khi tạo link thất bại hoặc kết quả không khớp, không tạo QR thanh toán dự phòng khác hoặc tự ghi nhận thu; cần kiểm tra lại/kênh payOS.
 - Webhook `POST /api/finance/tuition/payos/webhook` xác minh chữ ký HMAC bằng SDK rồi gọi lại API payOS có xác minh chữ ký phản hồi. Kiểm tra orderCode/paymentLinkId, trạng thái PAID, số tiền nhận đúng đủ, VND, số tài khoản, nội dung và reference ngân hàng. Chỉ tự xác nhận một giao dịch khớp toàn bộ số dư. Khoản thiếu/thừa, nhiều lần chuyển hoặc không khớp chuyển sang chờ đối soát; không tự gộp hoặc hoàn tiền.
-- Trên DB 005, khóa Admin hiện hành → hóa đơn → intent → event; dedupe reference toàn cổng. Event + phiếu thu + intent thành công + audit nằm trong một transaction. Trigger hiện hành cập nhật công nợ và thông báo. Gửi lại webhook, kiểm tra lại từ giao diện và chạy đồng thời không sinh thêm phiếu thu; hóa đơn đã được thu qua kênh khác không bị thu chồng. Không thay DDL, không sửa chứng từ đã kết thúc.
+- Trên DB 008, khóa Admin hiện hành → hóa đơn → intent → event; dedupe reference toàn cổng. Event + phiếu thu + intent thành công + audit nằm trong một transaction. Trigger hiện hành cập nhật công nợ và thông báo. Gửi lại webhook, kiểm tra lại từ giao diện và chạy đồng thời không sinh thêm phiếu thu; hóa đơn đã được thu qua kênh khác không bị thu chồng. Không thay DDL, không sửa chứng từ đã kết thúc.
 - Phụ huynh dùng `GET /invoices/:id/payment-status` để xem DB và `POST /invoices/:id/check-payment` để yêu cầu BE đọc lại payOS. Đổi URL quay về, gửi ảnh hay bấm nút không xác nhận thanh toán. Admin dùng `POST /transactions/:id/check-payos`; route xác nhận thủ công cũ từ chối intent PAYOS, tránh vô tình bỏ qua kiểm chứng.
 - Admin xem kết nối qua `GET /api/finance/tuition/payos/status`, đăng ký/xác minh webhook bằng `POST /payos/connect`. Client ID/API Key/Checksum Key chỉ nằm env riêng; frontend chỉ nhận trạng thái và trường cấu hình còn thiếu. Cấu hình đổi phải xác minh webhook lại. `PAYOS_RECONCILE_USER_ID` chỉ định Admin đang hoạt động chịu trách nhiệm phiếu thu, audit phân biệt `signed_webhook_and_api`/`signed_api` với thao tác thủ công.
 - **Chưa kích hoạt tiền thật:** repo có mã tích hợp và kiểm thử giả lập có chữ ký, chưa được cung cấp credentials kênh payOS, tên miền/webhook công khai hoặc nghiệm thu khoản thật. Gia sư/Trợ giảng vẫn giữ tiến độ planned của cổng nghiệp vụ; thay đổi này không biến các cổng đó thành hoàn tất.
@@ -580,7 +591,7 @@ Không tự đổi nhóm của chính mình. Các thay đổi nhóm Admin đư�
 <a id="quan-tri-admin"></a>
 ### 12.1. Bổ sung cổng quản trị ngày 11/11/2026
 
-Các phần dưới đây được triển khai trong bản làm việc local cho phạm vi quản trị. Bản chạy thật mở `/admin`, asset được phục vụ qua whitelist `/admin-assets/:name`; xác thực sử dụng Auth/JWT hiện có và mọi API bên dưới kiểm tra Admin ở BE. Token của cổng quản trị giữ trong bộ nhớ, tải lại trang cần đăng nhập lại. Cấu trúc vẫn dùng PHP 8.4 / CodeIgniter 4, MVC/Ajax và MySQL 005.
+Đăng nhập tại `/login` rồi vào `/app`. Backend kiểm tra quyền và phạm vi dữ liệu cho từng yêu cầu. Các đường dẫn cổng cũ chỉ dùng để chuyển hướng.
 
 | API | Thao tác và ràng buộc |
 | --- | --- |
@@ -618,7 +629,7 @@ Các phần dưới đây được triển khai trong bản làm việc local ch
 
 Các card quyền lấy đúng 8 function hiện có trong DB gồm QuanLyTaiKhoan, QuanLyNhanSu, TiepNhanYeuCau, QuanLyLopHoc, VanHanhBuoiHoc, ChamCongLuong, HocPhiThanhToan và BaoCaoThongKe. Nhãn tổng quát system_admin/catalog_management/... trong dữ liệu mẫu prototype được thay bằng tên quyền thực tương ứng trên màn chạy thật. Các nhóm ngoài Admin giữ ràng buộc riêng cho lương.
 
-Response nghiệp vụ mới dùng camelCase theo hợp đồng API. JSON dữ liệu trước/sau trong Audit giữ tên cột gốc và được che secret. DB 005 giữ 43 bảng. Nhãn phòng được lưu trong `cau_hinh` theo khóa `phong_hoc.<hash>` do schema hiện hành chưa có bảng phòng riêng. Buổi online dùng nhãn Online, liên kết học lưu ở `lop_hoc.link_hoc` dùng chung cho lớp. Đối soát thủ công và chi trả lương dùng chứng từ nội bộ. Thu học phí có adapter payOS và webhook xác thực ở mục QR/payOS; chưa kích hoạt credentials public. Worker email và tích hợp chi lương qua ngân hàng tiếp tục theo tiến độ riêng.
+API dùng camelCase. Dữ liệu audit giữ tên cột gốc và che thông tin nhạy cảm. Danh mục phòng dùng khóa `phong_hoc.<hash>` trong `cau_hinh`. Khi tạo hoặc sửa ca tại nhà, gửi `isOnline=false`, `coSoId=null` và `phongHoc=null`. Backend lưu nhãn Tại nhà học viên và từ chối tên phòng cơ sở với HTTP 400.
 
 Khóa/mở tài khoản và đổi nhóm được tuần tự hóa qua khóa nhóm Admin, quyền người thao tác được kiểm tra lại trước khi ghi. Thay đổi trạng thái account ghi mốc phiên trong audit; JWT cũ không có hiệu lực trở lại sau khi mở khóa. Password/hash/token gốc không được trả qua API quản trị hoặc đưa vào audit mới. Thao tác tạo/sửa tài khoản, khóa học, danh mục/cấu hình và ma trận quyền ghi nhật ký trong transaction.
 
@@ -681,6 +692,8 @@ Theo điều chỉnh giao diện ngày 12/11/2026, tên bảng, mã BR/DB và c�
 
 Danh sách học viên hiển thị `trangThaiHocTap` được suy ra từ hồ sơ, đăng ký và ghi danh thực tế. Hồ sơ đang hoạt động có đăng ký chưa xếp lớp hiện `cho_xep_lop`, hồ sơ chưa đăng ký/chưa xếp hiện `chua_xep_lop`, lớp chưa bắt đầu hiện `da_xep_lop`, lớp đang học hiện `dang_hoc`. `trangThai` tiếp tục mô tả hồ sơ. Trạng thái thu tiền thuộc hóa đơn. Sĩ số chỉ tăng khi Admin ghi danh học viên vào lớp.
 
+**Xem trước lịch đổi.** `GET /api/academic/leave-requests/personal` trả `ngay`, `gioBatDau`, `gioKetThuc` của lịch hiện tại. Với người dạy chính, `lichDeXuat` chứa ba trường tương ứng hoặc `null` khi không đọc được đề xuất. Giao diện dừng duyệt đơn đổi lịch thiếu khung giờ hợp lệ. Server kiểm tra lại khi duyệt.
+
 DELETE `/api/academic/scheduling/sessions/{id}` dành cho Admin/Giáo vụ có `VanHanhBuoiHoc.edit` để xóa ca xếp nhầm. Server khóa lớp, ca và phân công, kiểm giờ bắt đầu trên DB. Ca phải đang dự kiến, chưa diễn ra, chưa có check-in/checkout/công/học vụ. Đơn nghỉ, ca bù nguồn, bài tập, chứng từ và đề nghị điều chỉnh công liên quan được kiểm trước khi xóa. Ca bù chưa dùng được gỡ liên kết học viên cùng phân công trong một transaction. Audit giữ actor và dữ liệu ca trước khi xóa. Nghỉ cả lớp vẫn do Admin duyệt. Khi lưu lịch, `coSoId=null` chỉ địa điểm tại nhà, bỏ trường này dùng cơ sở của lớp, ca online lưu cơ sở NULL.
 
 Danh sách ca trả `lyDoKhongXoa` từ cùng điều kiện kiểm tra mà thao tác DELETE sử dụng. Giao diện hiển thị nguyên nhân cụ thể khi ca bị chặn và chỉ hiện nút xóa cho ca đủ điều kiện tại thời điểm tải. Server kiểm tra lại trong transaction khi xóa để xử lý dữ liệu thay đổi sau khi mở lịch. Danh sách người dạy cho Giáo vụ có thêm `lichRanh` phục vụ xếp ca, giữ riêng các trường tiền lương/ngân hàng. Lỗi không khớp chuyên môn và lỗi ngoài lịch rảnh có thông báo riêng.
@@ -702,7 +715,7 @@ POST `/api/academic/scheduling/operations-sessions` và PUT cùng đường dẫ
 
 GET/POST `/api/finance/tuition/invoices`, GET `/invoices/{id}`, POST `/invoices/{id}/publish` xử lý hóa đơn từ đăng ký trọn khóa. Tổng tiền lấy snapshot, phát hành lưu actor/giờ server và thông báo DB. API tạo và phát hành gọi lặp an toàn. POST `/invoices/{id}/receipts` chỉ Admin, yêu cầu mã chứng từ, kiểm số dư và chống lặp phiếu. Trang Giáo vụ xem kết quả thu. Adapter payOS và webhook được mô tả ở mục QR/payOS; chưa kích hoạt credentials/kênh public. Worker email tiếp tục theo tiến độ riêng.
 
-Chuông thông báo tại `/staff` lấy bản ghi của tài khoản hiện tại, đánh dấu đọc bằng API sở hữu. Hồ sơ phụ huynh mới vẫn được tìm thấy trước khi liên kết con/cấp tài khoản. Học viên và hóa đơn được giới hạn theo cơ sở phụ trách. Source tham chiếu giữ nguyên hash, sử dụng schema 005 hiện hành.
+Chuông thông báo của Giáo vụ tại `/app` lấy bản ghi của tài khoản hiện tại, đánh dấu đọc bằng API sở hữu. Hồ sơ phụ huynh mới vẫn được tìm thấy trước khi liên kết con/cấp tài khoản. Học viên và hóa đơn được giới hạn theo cơ sở phụ trách. Source tham chiếu giữ nguyên hash, sử dụng schema 008 hiện hành.
 
 Kiểm chứng local ngày 12/11/2026 đạt 409 kiểm tra HTTP/MySQL quản trị, 71 core, 81 API nền và 98 ca SQL, tổng 659. Nâng cấp 003/004→005 và khôi phục thử đạt. Trình duyệt đã mở cả 8 màn bằng tài khoản Giáo vụ trên DB `_test` riêng, thử tạo phụ huynh, tạo học viên kèm khóa, sửa hồ sơ, tạo/phát hành hóa đơn, đọc thông báo, lưu ca thường/bù và từ chối ca trùng. Lần kiểm tra bổ sung đã xác nhận trạng thái chờ xếp lớp, chọn cơ sở, lưu ca thứ ba trong ngày cho một người dạy và xóa ca chưa diễn ra bằng Giáo vụ. Kiểm tra giao diện tiếp theo xác nhận thông báo cơ sở trống, lịch rảnh của người dạy, nguyên nhân chặn xóa ca có đơn nghỉ và hộp xác nhận xóa chỉ có nội dung cùng nút xác nhận/hủy. Lint 225 file PHP, cú pháp 35 file JavaScript frontend cùng portal/prototype và kiểm tra cấu trúc/hash đạt. Dữ liệu kiểm thử được giữ trong môi trường thử tạm rồi dọn sau kiểm chứng.
 
@@ -830,11 +843,11 @@ Giao diện và luồng thao tác được đồng bộ hoàn toàn với cổng
    - Xuất file qua backend dùng chung bộ lọc & phân quyền: CSV UTF-8 BOM + CRLF tương thích Excel tiếng Việt; XLSX nhiều sheet bằng `openspout/openspout`; mọi ô chuỗi bắt đầu bằng `=`, `+`, `-`, `@`, `\t`, `\r` đều được tiền tố hóa `'` chống formula injection.
 
 <a id="tu-dien-du-lieu"></a>
-## 13. Từ điển dữ liệu toàn bộ 43 bảng
+## 13. Từ điển dữ liệu toàn bộ 45 bảng
 
-Phần này đối chiếu trực tiếp schema 005: toàn bộ cột, kiểu/nullable/default/generated và PK/FK/UNIQUE/index/CHECK. NULL nghĩa chưa có/không áp dụng theo ngữ cảnh; snapshot và trường legacy giải thích tại mục 6. Khai báo SQL đầy đủ trong source vẫn là căn cứ thực thi. Không sao chép các định nghĩa dưới đây để ALTER DB đang có dữ liệu.
+Phần này đối chiếu trực tiếp schema 008: toàn bộ cột, kiểu/nullable/default/generated và PK/FK/UNIQUE/index/CHECK. NULL nghĩa chưa có/không áp dụng theo ngữ cảnh; snapshot và trường legacy giải thích tại mục 6. Khai báo SQL đầy đủ trong source vẫn là căn cứ thực thi. Không sao chép các định nghĩa dưới đây để ALTER DB đang có dữ liệu.
 
-[users](#bang-users) · [role_group](#bang-role-group) · [account](#bang-account) · [function](#bang-function) · [role_group_function](#bang-role-group-function) · [mon_hoc](#bang-mon-hoc) · [cap_lop](#bang-cap-lop) · [khu_vuc](#bang-khu-vuc) · [co_so](#bang-co-so) · [cau_hinh](#bang-cau-hinh) · [nhan_vien](#bang-nhan-vien) · [nhan_su_chuyen_mon](#bang-nhan-su-chuyen-mon) · [hoc_vien](#bang-hoc-vien) · [nhan_su_mon](#bang-nhan-su-mon) · [nhan_su_khu_vuc](#bang-nhan-su-khu-vuc) · [nhan_su_lich_ranh](#bang-nhan-su-lich-ranh) · [yeu_cau_hoc](#bang-yeu-cau-hoc) · [yeu_cau_lich](#bang-yeu-cau-lich) · [de_xuat_nhan_su](#bang-de-xuat-nhan-su) · [khoa_hoc](#bang-khoa-hoc) · [dang_ky_khoa_hoc](#bang-dang-ky-khoa-hoc) · [lich_su_don_gia_gio](#bang-lich-su-don-gia-gio) · [lop_hoc](#bang-lop-hoc) · [lop_hoc_vien](#bang-lop-hoc-vien) · [lich_hoc](#bang-lich-hoc) · [buoi_hoc](#bang-buoi-hoc) · [phan_cong_buoi_hoc](#bang-phan-cong-buoi-hoc) · [dieu_chinh_cong](#bang-dieu-chinh-cong) · [don_xin_nghi](#bang-don-xin-nghi) · [bai_tap](#bang-bai-tap) · [so_theo_doi_buoi_hoc](#bang-so-theo-doi-buoi-hoc) · [ket_qua_hoc_tap](#bang-ket-qua-hoc-tap) · [bang_cong_thang](#bang-bang-cong-thang) · [hoa_don](#bang-hoa-don) · [hoa_don_chi_tiet](#bang-hoa-don-chi-tiet) · [thanh_toan](#bang-thanh-toan) · [thong_bao](#bang-thong-bao) · [audit_log](#bang-audit-log) · [schema_migrations](#bang-schema-migrations) · [yeu_cau_nghi_lop](#bang-yeu-cau-nghi-lop) · [hoc_bu_hoc_vien](#bang-hoc-bu-hoc-vien) · [giao_dich_truc_tuyen](#bang-giao-dich-truc-tuyen) · [su_kien_thanh_toan](#bang-su-kien-thanh-toan)
+[users](#bang-users) · [role_group](#bang-role-group) · [account](#bang-account) · [function](#bang-function) · [role_group_function](#bang-role-group-function) · [mon_hoc](#bang-mon-hoc) · [cap_lop](#bang-cap-lop) · [khu_vuc](#bang-khu-vuc) · [co_so](#bang-co-so) · [cau_hinh](#bang-cau-hinh) · [nhan_vien](#bang-nhan-vien) · [nhan_su_chuyen_mon](#bang-nhan-su-chuyen-mon) · [hoc_vien](#bang-hoc-vien) · [nhan_su_mon](#bang-nhan-su-mon) · [nhan_su_khu_vuc](#bang-nhan-su-khu-vuc) · [nhan_su_lich_ranh](#bang-nhan-su-lich-ranh) · [yeu_cau_hoc](#bang-yeu-cau-hoc) · [yeu_cau_lich](#bang-yeu-cau-lich) · [de_xuat_nhan_su](#bang-de-xuat-nhan-su) · [khoa_hoc](#bang-khoa-hoc) · [dang_ky_khoa_hoc](#bang-dang-ky-khoa-hoc) · [lich_su_don_gia_gio](#bang-lich-su-don-gia-gio) · [lop_hoc](#bang-lop-hoc) · [lop_hoc_vien](#bang-lop-hoc-vien) · [lich_hoc](#bang-lich-hoc) · [buoi_hoc](#bang-buoi-hoc) · [phan_cong_buoi_hoc](#bang-phan-cong-buoi-hoc) · [dieu_chinh_cong](#bang-dieu-chinh-cong) · [don_xin_nghi](#bang-don-xin-nghi) · [bai_tap](#bang-bai-tap) · [so_theo_doi_buoi_hoc](#bang-so-theo-doi-buoi-hoc) · [ket_qua_hoc_tap](#bang-ket-qua-hoc-tap) · [bang_cong_thang](#bang-bang-cong-thang) · [hoa_don](#bang-hoa-don) · [hoa_don_chi_tiet](#bang-hoa-don-chi-tiet) · [thanh_toan](#bang-thanh-toan) · [thong_bao](#bang-thong-bao) · [audit_log](#bang-audit-log) · [schema_migrations](#bang-schema-migrations) · [yeu_cau_nghi_lop](#bang-yeu-cau-nghi-lop) · [hoc_bu_hoc_vien](#bang-hoc-bu-hoc-vien) · [giao_dich_truc_tuyen](#bang-giao-dich-truc-tuyen) · [su_kien_thanh_toan](#bang-su-kien-thanh-toan) · [de_xuat_tuyen_ca](#bang-de-xuat-tuyen-ca) · [ung_tuyen_ca](#bang-ung-tuyen-ca)
 
 <a id="bang-users"></a>
 ### 13.1. users
@@ -889,6 +902,8 @@ Khóa và ràng buộc:
 | `created_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` |
 | `is_deleted` | `TINYINT(1) NOT NULL DEFAULT 0` |
 | `updated_at` | `DATETIME NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP` |
+| `session_version` | `INT UNSIGNED NOT NULL DEFAULT 0` |
+| `revoked_tokens_json` | `JSON NULL` |
 
 Khóa và ràng buộc:
 
@@ -1763,6 +1778,8 @@ Khóa và ràng buộc:
 - `CONSTRAINT ck_hd_tien CHECK (tong_tien >= 0 AND giam_gia >= 0 AND giam_gia <= tong_tien AND da_thu >= 0)`
 - `CONSTRAINT ck_hd_thang CHECK (thang BETWEEN 1 AND 12)`
 - `CONSTRAINT ck_hd_so_du CHECK (da_thu <= phai_thu)`
+- `KEY idx_hd_phat_hanh (phat_hanh_luc, trang_thai)`
+- `KEY idx_hd_created (created_at, trang_thai)`
 
 <a id="bang-hoa-don-chi-tiet"></a>
 ### 13.35. hoa_don_chi_tiet
@@ -1814,6 +1831,7 @@ Khóa và ràng buộc:
 - `CONSTRAINT fk_tt_hd FOREIGN KEY (hoa_don_id) REFERENCES hoa_don(id)`
 - `CONSTRAINT fk_tt_user FOREIGN KEY (nguoi_thu_id) REFERENCES users(user_id)`
 - `CONSTRAINT ck_tt_tien CHECK (so_tien > 0)`
+- `KEY idx_tt_tt_ngay (trang_thai, ngay_thanh_toan)`
 
 <a id="bang-thong-bao"></a>
 ### 13.37. thong_bao
@@ -1845,6 +1863,7 @@ Khóa và ràng buộc:
 - `UNIQUE KEY uq_tb_chong_trung (user_id, khoa_chong_trung)`
 - `KEY idx_tb_user (user_id, da_doc, created_at)`
 - `CONSTRAINT fk_tb_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE`
+- `KEY idx_tb_email_queue (co_gui_email, trang_thai_email, email_thu_tiep_luc)`
 
 <a id="bang-audit-log"></a>
 ### 13.38. audit_log
@@ -1867,6 +1886,7 @@ Khóa và ràng buộc:
 - `KEY idx_al_bang (bang, ban_ghi_id)`
 - `KEY idx_al_user (user_id, created_at)`
 - `CONSTRAINT fk_al_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE SET NULL`
+- `KEY idx_al_bang_hd (bang, ban_ghi_id, hanh_dong, id)`
 
 <a id="bang-schema-migrations"></a>
 ### 13.39. schema_migrations
@@ -1941,6 +1961,7 @@ Khóa và ràng buộc:
 | `het_han_luc` | `DATETIME NULL` |
 | `created_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` |
 | `updated_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |
+| `metadata_json` | `JSON NULL` |
 
 Khóa và ràng buộc:
 
@@ -1983,6 +2004,72 @@ Khóa và ràng buộc:
 - `CONSTRAINT fk_sk_gd FOREIGN KEY (giao_dich_id,nha_cung_cap) REFERENCES giao_dich_truc_tuyen(id,nha_cung_cap)`
 - `CONSTRAINT ck_sk_hash CHECK (REGEXP_LIKE(payload_sha256,'^[a-fA-F0-9]{64}$','c'))`
 - `CONSTRAINT ck_sk_xu_ly CHECK ((trang_thai='cho_xu_ly' AND xu_ly_luc IS NULL) OR (trang_thai<>'cho_xu_ly' AND xu_ly_luc IS NOT NULL))`
+
+<a id="bang-de-xuat-tuyen-ca"></a>
+### 13.44. de_xuat_tuyen_ca
+
+| Cột | Kiểu và quy định SQL |
+| --- | --- |
+| `id` | `BIGINT UNSIGNED NOT NULL AUTO_INCREMENT` |
+| `ma_de_xuat` | `VARCHAR(30) NOT NULL` |
+| `buoi_hoc_id` | `BIGINT UNSIGNED NOT NULL` |
+| `vai_tro` | `ENUM('day_chinh','tro_giang') NOT NULL` |
+| `so_luong` | `TINYINT UNSIGNED NOT NULL DEFAULT 1` |
+| `yeu_cau` | `VARCHAR(500) NULL` |
+| `trang_thai` | `ENUM('dang_mo','da_du_nguoi','da_dong') NOT NULL DEFAULT 'dang_mo'` |
+| `nguoi_tao_id` | `BIGINT UNSIGNED NOT NULL` |
+| `dong_boi` | `BIGINT UNSIGNED NULL` |
+| `dong_luc` | `DATETIME NULL` |
+| `mo_key` | `VARCHAR(40) GENERATED ALWAYS AS (IF(trang_thai='dang_mo',CONCAT(buoi_hoc_id,':',vai_tro),NULL)) VIRTUAL` |
+| `created_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` |
+| `updated_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |
+
+Khóa và ràng buộc
+
+- `PRIMARY KEY (id)`
+- `UNIQUE KEY uq_dxtc_ma (ma_de_xuat)`
+- `UNIQUE KEY uq_dxtc_mo (mo_key)`
+- `KEY idx_dxtc_buoi (buoi_hoc_id,vai_tro,trang_thai)`
+- `KEY idx_dxtc_tt (trang_thai,created_at)`
+- `CONSTRAINT fk_dxtc_buoi FOREIGN KEY (buoi_hoc_id) REFERENCES buoi_hoc(id)`
+- `CONSTRAINT fk_dxtc_tao FOREIGN KEY (nguoi_tao_id) REFERENCES users(user_id)`
+- `CONSTRAINT fk_dxtc_dong FOREIGN KEY (dong_boi) REFERENCES users(user_id)`
+- `CONSTRAINT ck_dxtc_sl CHECK (so_luong>=1 AND (vai_tro<>'day_chinh' OR so_luong=1))`
+- `CONSTRAINT ck_dxtc_dong CHECK ((dong_boi IS NULL)=(dong_luc IS NULL))`
+
+<a id="bang-ung-tuyen-ca"></a>
+### 13.45. ung_tuyen_ca
+
+| Cột | Kiểu và quy định SQL |
+| --- | --- |
+| `id` | `BIGINT UNSIGNED NOT NULL AUTO_INCREMENT` |
+| `de_xuat_id` | `BIGINT UNSIGNED NOT NULL` |
+| `nhan_su_id` | `BIGINT UNSIGNED NOT NULL` |
+| `user_id` | `BIGINT UNSIGNED NOT NULL` |
+| `ghi_chu` | `VARCHAR(500) NULL` |
+| `trang_thai` | `ENUM('cho_duyet','da_duyet','tu_choi','da_huy') NOT NULL DEFAULT 'cho_duyet'` |
+| `nguoi_duyet_id` | `BIGINT UNSIGNED NULL` |
+| `duyet_luc` | `DATETIME NULL` |
+| `ly_do_tu_choi` | `VARCHAR(255) NULL` |
+| `phan_cong_id` | `BIGINT UNSIGNED NULL` |
+| `created_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` |
+| `updated_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` |
+
+Khóa và ràng buộc
+
+- `PRIMARY KEY (id)`
+- `UNIQUE KEY uq_utc_dx_ns (de_xuat_id,nhan_su_id)`
+- `UNIQUE KEY uq_utc_dx_user (de_xuat_id,user_id)`
+- `KEY idx_utc_user (user_id,trang_thai,created_at)`
+- `KEY idx_utc_dx (de_xuat_id,trang_thai,created_at)`
+- `CONSTRAINT fk_utc_dx FOREIGN KEY (de_xuat_id) REFERENCES de_xuat_tuyen_ca(id)`
+- `CONSTRAINT fk_utc_ns FOREIGN KEY (nhan_su_id) REFERENCES nhan_su_chuyen_mon(id)`
+- `CONSTRAINT fk_utc_user FOREIGN KEY (user_id) REFERENCES users(user_id)`
+- `CONSTRAINT fk_utc_duyet FOREIGN KEY (nguoi_duyet_id) REFERENCES users(user_id)`
+- `CONSTRAINT fk_utc_pc FOREIGN KEY (phan_cong_id) REFERENCES phan_cong_buoi_hoc(id)`
+- `CONSTRAINT ck_utc_duyet CHECK ( (trang_thai IN ('da_duyet','tu_choi') AND nguoi_duyet_id IS NOT NULL AND duyet_luc IS NOT NULL) OR (trang_thai IN ('cho_duyet','da_huy') AND nguoi_duyet_id IS NULL AND duyet_luc IS NULL))`
+- `CONSTRAINT ck_utc_tuchoi CHECK (ly_do_tu_choi IS NULL OR trang_thai='tu_choi')`
+- `CONSTRAINT ck_utc_pc CHECK ((trang_thai='da_duyet' AND phan_cong_id IS NOT NULL) OR (trang_thai<>'da_duyet' AND phan_cong_id IS NULL))`
 
 <a id="routine-trigger"></a>
 ## 14. Danh mục routine và trigger

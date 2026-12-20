@@ -8,4 +8,4 @@ PHP 8.4, CodeIgniter 4, MySQLi, JWT/bcrypt; source nằm tại app/Modules/Modul
 - [Quyền và nghiệp vụ chuẩn](../docs/thong-tin-do-an.md#quy-tac), [tiến độ/việc còn lại](../docs/thong-tin-do-an.md#tien-do).
 - [Kiểm thử và triển khai](../docs/huong-dan-cai-dat-va-su-dung.md#kiem-thu).
 
-Feature chưa triển khai giữ TODO/status planned. Các API legacy còn cần cập nhật quyền xếp lớp và lọc lương theo nghiệp vụ mới. Thay DB không tự sửa JSON hay hoàn thiện giao diện.
+API kiểm tra quyền và phạm vi dữ liệu theo tài khoản. Chỉ Admin xếp lớp và xem tiền lương. Google Sign-In, SePay, payOS và worker email cần cấu hình theo môi trường. Chạy `pwsh -File backend/scripts/test.ps1` từ thư mục gốc để kiểm tra trên MySQL cô lập.
