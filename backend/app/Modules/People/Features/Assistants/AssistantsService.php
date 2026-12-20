@@ -241,6 +241,7 @@ final class AssistantsService
         $rawReason = AssistantsValidator::text($body['lyDo'] ?? null, 255, true);
         $type = $data['loai'];
 
+        $slot = null;
         if ($type === 'doi_gio') {
             $slot = Input::validate($body, [
                 'ngayMoi' => ['date', true],
@@ -270,10 +271,16 @@ final class AssistantsService
             }
         }
 
-        return Store::transaction(function () use ($data, $actor, $type, $reason, $checkin, $checkout) {
+        return Store::transaction(function () use ($data, $actor, $type, $reason, $checkin, $checkout, $slot) {
             $session = AssistantsRepository::lock($data['buoiHocId'], $actor['userId']);
             if ($session['vai_tro'] !== 'tro_giang') {
                 throw new ApiException(403, 'Ca này chưa phân công bạn làm trợ giảng.');
+            }
+            if ($type === 'doi_gio' && $slot !== null
+                && $slot['ngayMoi'] === (string)$session['ngay']
+                && $slot['gioBatDau'] === (string)$session['gio_bat_dau']
+                && $slot['gioKetThuc'] === (string)$session['gio_ket_thuc']) {
+                throw new ApiException(400, 'Ngày hoặc giờ đề xuất đổi giờ phải khác lịch hiện tại của ca hỗ trợ.');
             }
 
             $now = Store::one('SELECT NOW() AS now')['now'];

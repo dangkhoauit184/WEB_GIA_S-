@@ -55,10 +55,23 @@ final class ParentsService
         return $user;
     }
 
-    public static function portal(): array
+    public static function portal(array $query = []): array
     {
         $user = self::parentUser();
-        return ParentsRepository::portalData((int)$user['userId']);
+        $fromDate = null;
+        $toDate = null;
+        if (!empty($query['tuNgay']) || !empty($query['denNgay'])) {
+            $validated = \App\Shared\Input::validate([
+                'tuNgay' => $query['tuNgay'] ?? null,
+                'denNgay' => $query['denNgay'] ?? null,
+            ], ['tuNgay' => ['date', true], 'denNgay' => ['date', true]]);
+            if ($validated['denNgay'] < $validated['tuNgay']) {
+                throw new ApiException(400, 'Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu.');
+            }
+            $fromDate = $validated['tuNgay'];
+            $toDate = $validated['denNgay'];
+        }
+        return ParentsRepository::portalData((int)$user['userId'], $fromDate, $toDate);
     }
 
     public static function createEnrollment(array $body): array

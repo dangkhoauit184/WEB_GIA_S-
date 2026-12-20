@@ -17,6 +17,12 @@ window.Admin = (() => {
   const date = value => window.ECDate ? window.ECDate.dateTime(value) : (value ? String(value).replace('T', ' ').slice(0, 19) : '—');
   const query = values => new URLSearchParams(Object.entries(values).filter(([,value]) => value !== '' && value != null)).toString();
 
+  function clearNotify() {
+    clearTimeout(toastTimer);
+    const el = $('admin-toast');
+    if (el) el.hidden = true;
+  }
+
   function notify(message, error = false) {
     clearTimeout(toastTimer);
     $('admin-toast').textContent = message;
@@ -114,6 +120,7 @@ window.Admin = (() => {
   }
 
   function dialog(title, html) {
+    clearNotify();
     const element = $('admin-dialog');
     $('dialog-content').innerHTML = `<div class="dialog-head"><h2 id="dialog-title">${esc(title)}</h2><button class="btn sm" id="dialog-close" type="button" aria-label="Đóng">✕</button></div>${html}`;
     element.dataset.busy = 'false';
@@ -155,6 +162,22 @@ window.Admin = (() => {
         $('admin-dialog').close();
       } catch (error) {
         $('dialog-error').textContent = error.message;
+        const fieldByCode = {
+          COURSE_CODE_EXISTS: 'ma',
+          SUBJECT_CODE_EXISTS: 'ma',
+          CAMPUS_CODE_EXISTS: 'maCoSo',
+          REGION_EXISTS: 'ten',
+          USERNAME_EXISTS: 'username',
+          EMAIL_EXISTS: 'email',
+          PHONE_EXISTS: 'sdt',
+        };
+        const focusName = fieldByCode[error?.code];
+        const targetField = focusName ? $('dialog-form')?.elements?.[focusName] : null;
+        if (targetField) {
+          targetField.setAttribute('aria-invalid', 'true');
+          targetField.focus();
+          targetField.select?.();
+        }
       } finally {
         $('admin-dialog').dataset.busy = 'false';
         if ($('dialog-submit')) $('dialog-submit').disabled = false;

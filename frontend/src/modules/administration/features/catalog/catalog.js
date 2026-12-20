@@ -394,6 +394,10 @@
   function renderUnifiedCatalogTableAndSettings() {
     const rows = buildUnifiedRows();
     const settings = catalogData.settings || [];
+    const customSettingMeta = {
+      hotline_trung_tam: { title: 'Hotline tổng đài trung tâm', type: 'tel', placeholder: 'VD: 1900 1234 hoặc 0901 234 567', maxLength: 30 },
+      email_trung_tam: { title: 'Email liên hệ trung tâm', type: 'email', placeholder: 'VD: lienhe@educenter.vn', maxLength: 150 },
+    };
 
     Admin.$('catContent').innerHTML = `
       <div class="card" style="padding:0;overflow:hidden">
@@ -433,14 +437,16 @@
       <div class="card" style="margin-top:14px">
         <div class="row-b" style="margin-bottom:10px">
           <div>
-            <h2 style="margin:0">Cấu hình Tham số Vận hành Hệ thống</h2>
-            <p class="sub" style="margin-top:2px">Quản lý thời hạn nhập báo cáo buổi học và các quy tắc chấm công chuẩn của trung tâm</p>
+            <h2 style="margin:0">Cấu hình Tham số Vận hành &amp; Liên hệ Website</h2>
+            <p class="sub" style="margin-top:2px">Quản lý thời hạn nhập báo cáo buổi học, hotline/email công khai và các quy tắc chấm công chuẩn</p>
           </div>
         </div>
         <div class="cat-settings-grid">
           ${settings.map(item => {
-            const isEditable = item.khoa === 'han_nhap_bao_cao_gio';
-            const friendlyTitle = settingNames[item.khoa] || item.moTa || item.khoa;
+            const customMeta = customSettingMeta[item.khoa];
+            const isNumericEditable = item.khoa === 'han_nhap_bao_cao_gio';
+            const isEditable = isNumericEditable || Boolean(customMeta);
+            const friendlyTitle = customMeta?.title || settingNames[item.khoa] || item.moTa || item.khoa;
             const displayVal = item.giaTri === '-1' ? 'Không giới hạn (-1)' : item.giaTri === 'khong' ? 'Chỉ bấm nút trên hệ thống (Không GPS/Ảnh)' : item.giaTri === '0' ? '0 phút (Tính theo giao khung lịch)' : item.giaTri;
             return `
               <div class="cat-setting-card">
@@ -449,11 +455,16 @@
                   ${isEditable ? Admin.tag('Cho phép chỉnh sửa', 'i') : Admin.tag('Quy tắc chuẩn', 'ok')}
                 </div>
                 <div style="font-size:11.5px;color:var(--g500)">${Admin.esc(item.moTa || '')}</div>
-                ${isEditable ? `
+                ${isNumericEditable ? `
                   <div class="row" style="gap:8px;margin-top:4px">
                     <input type="number" id="settingInput_${Admin.esc(item.khoa)}" min="1" max="8760" value="${Admin.esc(item.giaTri)}" style="width:120px;font-weight:700;color:var(--pri-d)">
                     <span style="font-size:12px;color:var(--g600)">giờ sau buổi học</span>
                     <button type="button" class="btn sm p" style="margin-left:auto" data-act="save-inline-setting" data-key="${Admin.esc(item.khoa)}">Lưu cấu hình</button>
+                  </div>
+                ` : customMeta ? `
+                  <div class="row" style="gap:8px;margin-top:4px;flex-wrap:wrap">
+                    <input type="${Admin.esc(customMeta.type)}" id="settingInput_${Admin.esc(item.khoa)}" maxlength="${customMeta.maxLength}" value="${Admin.esc(item.giaTri || '')}" placeholder="${Admin.esc(customMeta.placeholder)}" style="flex:1;min-width:180px">
+                    <button type="button" class="btn sm p" data-act="save-inline-setting" data-key="${Admin.esc(item.khoa)}">Lưu cấu hình</button>
                   </div>
                 ` : `
                   <div class="row-b" style="margin-top:4px;padding-top:6px;border-top:1px dashed var(--g200)">
@@ -540,7 +551,8 @@
   window.saveInlineAdminSetting = async function(key, btn) {
     const inp = Admin.$(`settingInput_${key}`);
     if (!inp) return;
-    const val = Number(inp.value);
+    const isStringSetting = key === 'hotline_trung_tam' || key === 'email_trung_tam';
+    const val = isStringSetting ? inp.value.trim() : Number(inp.value);
     await Admin.busy(btn, async () => {
       await Admin.api(`${catalog}/settings/${key}`, 'PUT', { giaTri: val });
       await loadCatalog();

@@ -5,8 +5,28 @@
   const roleLabel = type => type?.includes('giao_vien') ? 'Giáo viên' : (type?.includes('gia_su') ? 'Gia sư' : 'Trợ giảng');
   const confirmation = Admin.confirmDialog;
 
-  let employees = [], currentProfile = null;
+  let employees = [], currentProfile = null, lastStaffQuery = '', lastStaffRole = '';
   const staffRoleName = row => row.groupName === 'Admin' ? 'Admin' : (row.groupName === 'NhanVien' ? 'Nhân viên' : roleLabel(row.phanLoai));
+  const normalizeSearch = value => String(value || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/\s+/g, ' ');
+
+  function renderStaffKpis() {
+    const teaching = employees.filter(r => r.nhanSuId);
+    const activeCount = employees.filter(r => r.status === 'active').length;
+    const publicVisible = teaching.filter(r => r.status === 'active' && r.hienThiCongKhai !== false).length;
+    const missingRate = teaching.filter(r => Number(r.donGiaGioChuan || 0) <= 0).length;
+    Admin.$('adminStaffKpis').innerHTML = [
+      kpi('Tổng nhân sự', String(employees.length), `${activeCount} tài khoản đang hoạt động`, '', true),
+      kpi('Đội ngũ giảng dạy', String(teaching.length), `${teaching.filter(r => roleLabel(r.phanLoai) === 'Giáo viên').length} GV · ${teaching.filter(r => roleLabel(r.phanLoai) === 'Gia sư').length} Gia sư · ${teaching.filter(r => roleLabel(r.phanLoai) === 'Trợ giảng').length} TG`, 'i'),
+      kpi('Hiển thị trang chủ', `${publicVisible}/${teaching.length}`, 'Admin duyệt hiển thị công khai', publicVisible ? 'g' : 'w'),
+      kpi('Chưa đặt đơn giá giờ', String(missingRate), missingRate ? 'Cần Admin thiết lập đơn giá' : 'Đủ đơn giá giờ', missingRate ? 'w' : 'g'),
+    ].join('');
+  }
 
   Admin.register('admin-staff', async () => {
     const data = await Admin.api('/api/administration/staff');
@@ -15,15 +35,14 @@
       title: 'Nhân sự & Hồ sơ chuyên môn',
       html: Admin.view('admin-staff'),
       bind() {
-        const teaching = employees.filter(r => r.nhanSuId);
-        const activeCount = employees.filter(r => r.status === 'active').length;
-        const missingRate = teaching.filter(r => Number(r.donGiaGioChuan || 0) <= 0).length;
-        Admin.$('adminStaffKpis').innerHTML = [
-          kpi('Tổng nhân sự', String(employees.length), `${activeCount} tài khoản đang hoạt động`, '', true),
-          kpi('Đội ngũ giảng dạy', String(teaching.length), `${teaching.filter(r => roleLabel(r.phanLoai) === 'Giáo viên').length} GV · ${teaching.filter(r => roleLabel(r.phanLoai) === 'Gia sư').length} Gia sư · ${teaching.filter(r => roleLabel(r.phanLoai) === 'Trợ giảng').length} TG`, 'i'),
-          kpi('Chưa đặt đơn giá giờ', String(missingRate), missingRate ? 'Cần Admin thiết lập đơn giá' : 'Đủ đơn giá giờ', missingRate ? 'w' : 'g'),
-          kpi('Quản trị & Giáo vụ', String(employees.length - teaching.length), 'Admin & Nhân viên điều phối', 'p'),
-        ].join('');
+        renderStaffKpis();
+        const searchEl = Admin.$('staffSearchInput');
+        const roleEl = Admin.$('staffRoleFilter');
+        if (searchEl && lastStaffQuery) searchEl.value = lastStaffQuery;
+        if (roleEl && lastStaffRole) {
+          roleEl.value = lastStaffRole;
+          Admin.$('staffRolePills')?.querySelectorAll('[data-sr]').forEach(b => b.classList.toggle('on', b.dataset.sr === lastStaffRole));
+        }
 
         Admin.$('staffRolePills')?.querySelectorAll('[data-sr]').forEach(btn => btn.addEventListener('click', () => {
           Admin.$('staffRoleFilter').value = btn.dataset.sr;
@@ -36,20 +55,45 @@
   });
 
   window.renderStaff = () => {
-    const query = (Admin.$('staffSearchInput')?.value || '').toLowerCase();
+    const rawQuery = Admin.$('staffSearchInput')?.value || '';
+    lastStaffQuery = rawQuery;
+    const query = normalizeSearch(rawQuery);
     const role = Admin.$('staffRoleFilter')?.value || '';
+    lastStaffRole = role;
     const rows = employees.filter(row =>
-      (!query || [row.hoTen, row.email, row.sdt].join(' ').toLowerCase().includes(query)) &&
+      (!query || normalizeSearch([row.hoTen, row.email, row.sdt, row.username].join(' ')).includes(query)) &&
       (!role || staffRoleName(row) === role)
     );
-    Admin.$('staffRows').innerHTML = rows.map(row => `<tr>
-      <td><b>${esc(row.hoTen)}</b><br>${Admin.tag(staffRoleName(row), 'i')}</td>
+    Admin.$('staffRows').innerHTML = rows.map(row => {
+      const isTeaching = Boolean(row.nhanSuId);
+      const isPublic = isTeaching && row.hienThiCongKhai !== false;
+      const publicTag = isTeaching
+        ? (row.status === 'active'
+            ? (isPublic ? Admin.tag('Công khai web', 'ok') : Admin.tag('Ẩn trang chủ', 'w'))
+            : Admin.tag('Tài khoản ẩn', 'r'))
+        : '';
+      return `<tr>
+      <td><b>${esc(row.hoTen)}</b><br><div class="row" style="gap:4px;flex-wrap:wrap;margin-top:3px">${Admin.tag(staffRoleName(row), 'i')}${publicTag}</div></td>
       <td style="overflow-wrap:anywhere"><span style="font-size:12.5px">${esc(row.email)}</span><br><small>${esc(row.sdt || '—')}</small></td>
       <td><div class="clamp-2" style="font-size:12px" title="${esc((row.chuyenMon || row.gioiThieu || '') + (row.lichRanh ? ' · ' + row.lichRanh : ''))}">${esc(row.chuyenMon || row.gioiThieu || 'Chưa nhập chuyên môn')}<br><small style="color:var(--g500)">${esc(row.lichRanh || 'Chưa có lịch rảnh')}</small></div></td>
-      <td>${row.nhanSuId ? `<b class="mono" style="white-space:nowrap">${money(row.donGiaGioChuan)}/h</b>` : '<small style="color:var(--g500)">Văn phòng</small>'}<br>${Admin.tag(row.status === 'active' ? 'Hoạt động' : (row.status === 'pending' ? 'Chờ duyệt' : 'Khóa'), row.status === 'active' ? 'ok' : 'r')}</td>
-      <td class="act-col"><div class="act-row">${row.nhanSuId ? `<button type="button" class="btn sm p" data-act="open-teacher-profile" data-id="${row.userId}">Hồ sơ</button>` : ''}<button type="button" class="btn sm" data-act="toggle-staff" data-id="${row.userId}">${row.status === 'active' ? 'Khóa' : 'Mở'}</button></div></td>
-    </tr>`).join('') || empty(5);
+      <td>${isTeaching ? `<b class="mono" style="white-space:nowrap">${money(row.donGiaGioChuan)}/h</b>` : '<small style="color:var(--g500)">Văn phòng</small>'}<br>${Admin.tag(row.status === 'active' ? 'Hoạt động' : (row.status === 'pending' ? 'Chờ duyệt' : 'Khóa'), row.status === 'active' ? 'ok' : 'r')}</td>
+      <td class="act-col"><div class="act-row">${isTeaching ? `<button type="button" class="btn sm p" data-act="open-teacher-profile" data-id="${row.userId}">Hồ sơ</button><button type="button" class="btn sm" data-act="toggle-public-visibility" data-id="${row.userId}" title="${isPublic ? 'Ẩn khỏi trang chủ công khai' : 'Duyệt hiển thị công khai trên trang chủ'}">${isPublic ? 'Ẩn web' : 'Duyệt web'}</button>` : ''}<button type="button" class="btn sm" data-act="toggle-staff" data-id="${row.userId}">${row.status === 'active' ? 'Khóa' : 'Mở'}</button></div></td>
+    </tr>`;
+    }).join('') || empty(5, query || role ? 'Không có nhân sự khớp bộ lọc hiện tại.' : 'Chưa có dữ liệu nhân sự.');
     Admin.$('staffCount').textContent = `Hiển thị ${rows.length} / ${employees.length} tài khoản`;
+  };
+
+  window.togglePublicVisibility = (userId, button) => {
+    const row = employees.find(item => item.userId === userId);
+    if (!row || !row.nhanSuId) return;
+    const next = row.hienThiCongKhai === false;
+    Admin.busy(button, async () => {
+      await Admin.api(`/api/administration/staff/${userId}/public-visibility`, 'PUT', { hienThiCongKhai: next });
+      row.hienThiCongKhai = next;
+      renderStaffKpis();
+      renderStaff();
+      toast(next ? `Đã duyệt hiển thị ${row.hoTen} trên trang chủ.` : `Đã ẩn ${row.hoTen} khỏi trang chủ công khai.`, 'ok');
+    });
   };
 
   window.toggleStaff = userId => {
@@ -210,6 +254,7 @@
     'open-teacher-profile': el => window.openTeacherProfileModal(Number(el.dataset.id)),
     'close-teacher-profile': () => window.closeTeacherProfileModal(),
     'toggle-staff': el => window.toggleStaff(Number(el.dataset.id)),
+    'toggle-public-visibility': el => window.togglePublicVisibility(Number(el.dataset.id), el),
     'switch-profile-tab': el => window.switchProfileTab(el.dataset.tpTab),
     'save-staff-profile': (_form, ev) => window.saveStaffProfile(ev),
     'add-profile-subject': () => window.addProfileSubject(),

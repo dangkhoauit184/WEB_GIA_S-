@@ -90,6 +90,7 @@ window.TeachingPortal = (() => {
     let toastTimer;
     let renderVersion = 0;
     let availabilityInProfile = false;
+    const requestDrafts = { byKey: {}, lastReason: "" };
     let profileUpdate = Promise.resolve();
 
     const escape = (value) =>
@@ -307,19 +308,34 @@ window.TeachingPortal = (() => {
       if (!form) return true;
       let valid = validateTimeFields(form);
       if (valid && form.elements.loai.value === cfg.rescheduleType) {
+        const origin = state.workspace.sessions.find(
+          (s) => String(s.id) === String(form.elements.buoiHocId?.value || ""),
+        );
         if (form.elements.gioKetThuc.value <= form.elements.gioBatDau.value) {
           fieldError(
             form.elements.gioKetThuc,
             "Giờ kết thúc phải sau giờ bắt đầu trong cùng ngày.",
           );
           valid = false;
+        } else if (
+          origin &&
+          form.elements.ngayMoi.value === origin.ngay &&
+          form.elements.gioBatDau.value === time(origin.gioBatDau) &&
+          form.elements.gioKetThuc.value === time(origin.gioKetThuc)
+        ) {
+          fieldError(
+            form.elements.gioBatDau,
+            "Ngày hoặc giờ đề xuất phải khác lịch hiện tại của ca học.",
+          );
+          valid = false;
         }
         if (
+          valid &&
           form.elements.ngayMoi.value +
             " " +
             form.elements.gioBatDau.value +
             ":00" <=
-          state.workspace.serverNow
+            state.workspace.serverNow
         ) {
           fieldError(
             form.elements.ngayMoi,
@@ -1295,7 +1311,16 @@ window.TeachingPortal = (() => {
       await render();
     }
 
-    function requestModal(type = cfg.rescheduleType, sessionId = state.sessionId) {
+    function originScheduleHtml(session) {
+      if (!session) return "";
+      return `Lịch hiện tại của ca: <b>${date(session.ngay)} · ${time(session.gioBatDau)}–${time(session.gioKetThuc)}</b> · ${escape(session.maLop)} (${escape(session.tenLop || "")})`;
+    }
+
+    function requestModal(
+      type = cfg.rescheduleType,
+      sessionId = state.sessionId,
+      draftReason = null,
+    ) {
       if (!cfg.requestModalOptions[type]) type = cfg.rescheduleType;
       const all = state.workspace.sessions;
       const sessions =
@@ -1305,12 +1330,17 @@ window.TeachingPortal = (() => {
       const selected =
         sessions.find((item) => String(item.id) === String(sessionId)) ||
         sessions[0];
+      const draftKey = `${type}:${selected?.id || ""}`;
+      const initialReason =
+        draftReason !== null
+          ? draftReason
+          : (requestDrafts.byKey[draftKey] ?? requestDrafts.lastReason ?? "");
       modal(
         "Làm đơn mới",
-        `<form id="${p}-request-form"><div class="tp-form-grid"><div class="full">${select("Loại yêu cầu", "loai", cfg.requestModalOptions, type)}</div><div class="full">${select("Ca học *", "buoiHocId", Object.fromEntries(sessions.map((session) => [session.id, sessionTitle(session)])), selected?.id ?? "")}</div>
+        `<form id="${p}-request-form" data-schedule-touched=""><div class="tp-form-grid"><div class="full">${select("Loại yêu cầu", "loai", cfg.requestModalOptions, type)}</div><div class="full">${select("Ca học *", "buoiHocId", Object.fromEntries(sessions.map((session) => [session.id, sessionTitle(session)])), selected?.id ?? "")}<div class="ec-info-box" data-origin-schedule style="margin-top:8px;font-size:12.5px" ${selected ? "" : "hidden"}>${originScheduleHtml(selected)}</div></div>
         ${type === cfg.rescheduleType ? `<div class="tp-form-row-3 full">${field("Ngày đề xuất *", "ngayMoi", selected?.ngay || "", "date", "required")}${field("Giờ bắt đầu *", "gioBatDau", selected ? time(selected.gioBatDau) : "", "time", "required")}${field("Giờ kết thúc *", "gioKetThuc", selected ? time(selected.gioKetThuc) : "", "time", "required")}</div>` : ""}
         ${type === "dieu_chinh_cong" ? `<div class="full">${field("Check-in đề nghị *", "checkinMoi", selected?.checkinLuc || (selected ? selected.ngay + "T" + selected.gioBatDau : ""), "datetime-local", "required")}</div><div class="full">${field("Check-out đề nghị *", "checkoutMoi", selected?.checkoutLuc || (selected ? selected.ngay + "T" + selected.gioKetThuc : ""), "datetime-local", "required")}</div>` : ""}
-        <div class="full">${textarea("Lý do *", "lyDo", "", 255)}</div></div>${!sessions.length ? empty("Chưa có ca phù hợp theo trạng thái hiện tại để gửi loại yêu cầu này.") : ""}${formFoot()}</form>`,
+        <div class="full">${textarea("Lý do *", "lyDo", initialReason, 255)}</div></div>${!sessions.length ? empty("Chưa có ca phù hợp theo trạng thái hiện tại để gửi loại yêu cầu này.") : ""}${formFoot()}</form>`,
       );
       dialog.querySelector("[name=lyDo]").required = true;
       dialog.querySelector("[name=buoiHocId]").required = true;
@@ -1353,7 +1383,34 @@ window.TeachingPortal = (() => {
       });
     }
 
-    function validateAvailability() {
+    function suggestFreeSlot(weekday, excludeId = "") {
+      const day = Number(weekday || 2);
+      const others = (state.workspace.profile.lichRanhs || [])
+        .filter((item) => String(item.id) !== String(excludeId) && Number(item.thu) === day)
+        .map((item) => ({ start: time(item.gioBatDau), end: time(item.gioKetThuc) }));
+      const fits = (start, end) => !others.some((o) => start < o.end && end > o.start);
+      const presets = [
+        ["08:00", "10:00"],
+        ["10:00", "12:00"],
+        ["14:00", "16:00"],
+        ["16:00", "18:00"],
+        ["18:00", "20:00"],
+        ["20:00", "22:00"],
+      ];
+      for (const [start, end] of presets) {
+        if (fits(start, end)) return { start, end };
+      }
+      const pad = (mins) =>
+        `${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
+      for (let m = 7 * 60; m <= 21 * 60; m += 30) {
+        const start = pad(m);
+        const end = pad(m + 60);
+        if (fits(start, end)) return { start, end };
+      }
+      return { start: "", end: "" };
+    }
+
+    function validateAvailability(showEmptyErrors = true) {
       const form = document.getElementById(`${p}-availability-form`);
       if (!form) return true;
       const slot = {
@@ -1373,9 +1430,13 @@ window.TeachingPortal = (() => {
         control.setCustomValidity("");
         control.removeAttribute("aria-invalid");
       });
-      if (problem) fieldError(form.elements[problem.field], problem.message);
+      const suppressEmpty = !showEmptyErrors && (!slot.start || !slot.end);
+      if (problem && !suppressEmpty) {
+        fieldError(form.elements[problem.field], problem.message);
+      }
       form.querySelectorAll("[data-time24]").forEach((control) => {
-        if (!problem || control.name !== problem.field) fieldError(control);
+        if (!problem || suppressEmpty || control.name !== problem.field)
+          fieldError(control);
       });
       form.querySelector("[type=submit]").disabled =
         Boolean(problem) || form.hasAttribute("aria-busy");
@@ -1400,18 +1461,27 @@ window.TeachingPortal = (() => {
         (item) => String(item.id) === String(id),
       );
       if (id && !slot) return;
+      const targetDay = Number(slot?.thu || weekday || 2);
+      const suggested = slot
+        ? { start: time(slot.gioBatDau), end: time(slot.gioKetThuc) }
+        : suggestFreeSlot(targetDay);
+      const noGapHint =
+        !slot && !suggested.start
+          ? '<p class="tp-muted" data-avail-hint style="color:var(--warn)">Ngày này đã phủ kín các khung gợi ý — vui lòng chọn thứ khác hoặc nhập khung giờ còn trống.</p>'
+          : '<p class="tp-muted" data-avail-hint hidden></p>';
       modal(
         slot ? "Sửa lịch rảnh" : "Thêm lịch rảnh",
-        `<form id="${p}-availability-form" class="tp-availability-form" data-id="${escape(id)}"><div class="tp-form-grid">
-        <div class="full">${select("Ngày trong tuần", "thu", { 2: "Thứ Hai", 3: "Thứ Ba", 4: "Thứ Tư", 5: "Thứ Năm", 6: "Thứ Sáu", 7: "Thứ Bảy", 8: "Chủ Nhật" }, slot?.thu || weekday || 2)}</div>
-        ${field("Từ giờ *", "start", slot ? time(slot.gioBatDau) : "08:00", "time", "required")}
-        ${field("Đến giờ *", "end", slot ? time(slot.gioKetThuc) : "10:00", "time", "required")}
+        `<form id="${p}-availability-form" class="tp-availability-form" data-id="${escape(id)}" data-touched=""><div class="tp-form-grid">
+        <div class="full">${select("Ngày trong tuần", "thu", { 2: "Thứ Hai", 3: "Thứ Ba", 4: "Thứ Tư", 5: "Thứ Năm", 6: "Thứ Sáu", 7: "Thứ Bảy", 8: "Chủ Nhật" }, targetDay)}</div>
+        ${field("Từ giờ *", "start", suggested.start, "time", "required")}
+        ${field("Đến giờ *", "end", suggested.end, "time", "required")}
         </div>
+        ${noGapHint}
         <p class="tp-muted">Lịch rảnh lặp lại hàng tuần vào ngày đã chọn.</p>
         <p class="tp-error" data-form-error role="alert" hidden></p>
         <div class="tp-dialog-foot">${slot ? button("Xóa lịch", "delete-availability", id, "danger") : ""}${button("Hủy", "availability-back")}<button class="btn p" type="submit">Lưu lịch rảnh</button></div></form>`,
       );
-      validateAvailability();
+      validateAvailability(false);
     }
 
     function accountMenu(open) {
@@ -1740,13 +1810,99 @@ window.TeachingPortal = (() => {
 
     document.addEventListener("change", async (event) => {
       const { name, value } = event.target;
-      if (event.target.closest(`#${p}-availability-form`))
-        validateAvailability();
-      if (
-        event.target.closest(`#${p}-request-form`) &&
-        event.target.name !== "loai"
-      )
+      const availForm = event.target.closest(`#${p}-availability-form`);
+      if (availForm) {
+        if (name === "thu" && !availForm.dataset.id && availForm.dataset.touched !== "1") {
+          const suggested = suggestFreeSlot(Number(value));
+          availForm.elements.start.value = suggested.start;
+          availForm.elements.end.value = suggested.end;
+          const hint = availForm.querySelector("[data-avail-hint]");
+          if (hint) {
+            hint.textContent = suggested.start
+              ? ""
+              : "Ngày này đã phủ kín các khung gợi ý — vui lòng chọn thứ khác hoặc nhập khung giờ còn trống.";
+            hint.hidden = Boolean(suggested.start);
+          }
+          validateAvailability(false);
+        } else {
+          if (name === "start" || name === "end") availForm.dataset.touched = "1";
+          validateAvailability(true);
+        }
+      }
+      const reqForm = event.target.closest(`#${p}-request-form`);
+      if (reqForm && name !== "loai") {
+        if (
+          [
+            "ngayMoi",
+            "gioBatDau",
+            "gioKetThuc",
+            "checkinMoiDate",
+            "checkinMoiTime",
+            "checkoutMoiDate",
+            "checkoutMoiTime",
+          ].includes(name)
+        ) {
+          reqForm.dataset.scheduleTouched = "1";
+        }
+        if (name === "buoiHocId") {
+          const next = state.workspace.sessions.find(
+            (s) => String(s.id) === String(value),
+          );
+          const originBox = reqForm.querySelector("[data-origin-schedule]");
+          if (originBox) {
+            originBox.innerHTML = originScheduleHtml(next);
+            originBox.hidden = !next;
+          }
+          if (next) {
+            const hasScheduleFields = Boolean(
+              reqForm.elements.ngayMoi || reqForm.elements.checkinMoiDate,
+            );
+            const shouldSync =
+              hasScheduleFields &&
+              (reqForm.dataset.scheduleTouched !== "1" ||
+                window.confirm(
+                  "Bạn đã chỉnh sửa khung giờ đề xuất. Cập nhật lại theo lịch của ca vừa chọn?",
+                ));
+            if (shouldSync) {
+              if (reqForm.elements.ngayMoi)
+                reqForm.elements.ngayMoi.value = next.ngay || "";
+              if (reqForm.elements.gioBatDau)
+                reqForm.elements.gioBatDau.value = time(next.gioBatDau);
+              if (reqForm.elements.gioKetThuc)
+                reqForm.elements.gioKetThuc.value = time(next.gioKetThuc);
+              if (reqForm.elements.checkinMoiDate) {
+                const inParts = (
+                  next.checkinLuc || `${next.ngay}T${next.gioBatDau}`
+                )
+                  .replace(" ", "T")
+                  .split("T");
+                reqForm.elements.checkinMoiDate.value = inParts[0] || "";
+                if (reqForm.elements.checkinMoiTime)
+                  reqForm.elements.checkinMoiTime.value =
+                    inParts[1]?.slice(0, 5) || "";
+              }
+              if (reqForm.elements.checkoutMoiDate) {
+                const outParts = (
+                  next.checkoutLuc || `${next.ngay}T${next.gioKetThuc}`
+                )
+                  .replace(" ", "T")
+                  .split("T");
+                reqForm.elements.checkoutMoiDate.value = outParts[0] || "";
+                if (reqForm.elements.checkoutMoiTime)
+                  reqForm.elements.checkoutMoiTime.value =
+                    outParts[1]?.slice(0, 5) || "";
+              }
+              reqForm.dataset.scheduleTouched = "";
+            }
+          }
+        }
+        if (name === "lyDo") {
+          const k = `${reqForm.elements.loai?.value || ""}:${reqForm.elements.buoiHocId?.value || ""}`;
+          requestDrafts.lastReason = value;
+          requestDrafts.byKey[k] = value;
+        }
         validateRequest();
+      }
       if (
         event.target.closest(`#${p}-log-form`) &&
         event.target.matches("[data-time24],input[type=date]")
@@ -1762,12 +1918,15 @@ window.TeachingPortal = (() => {
         state.materialDirty = true;
         updatePickedFileLabel(event.target);
       }
-      if (event.target.closest(`#${p}-request-form`) && name === "loai") {
+      if (reqForm && name === "loai") {
+        const currentLyDo = reqForm.elements.lyDo?.value ?? "";
+        const currentSid = reqForm.elements.buoiHocId?.value ?? "";
+        requestDrafts.lastReason = currentLyDo;
         if (cfg.hasProposals && value === "xin_lop") {
           dialog.close();
           await navigate("recruit");
         } else {
-          requestModal(value, dialog.querySelector("[name=buoiHocId]")?.value);
+          requestModal(value, currentSid, currentLyDo);
         }
         return;
       }
@@ -1812,14 +1971,34 @@ window.TeachingPortal = (() => {
     );
 
     document.addEventListener("input", (event) => {
-      const { name } = event.target;
-      if (event.target.closest(`#${p}-availability-form`))
-        validateAvailability();
-      if (
-        event.target.closest(`#${p}-request-form`) &&
-        event.target.name !== "loai"
-      )
+      const { name, value } = event.target;
+      const availForm = event.target.closest(`#${p}-availability-form`);
+      if (availForm) {
+        if (name === "start" || name === "end") availForm.dataset.touched = "1";
+        validateAvailability(true);
+      }
+      const reqForm = event.target.closest(`#${p}-request-form`);
+      if (reqForm && name !== "loai") {
+        if (
+          [
+            "ngayMoi",
+            "gioBatDau",
+            "gioKetThuc",
+            "checkinMoiDate",
+            "checkinMoiTime",
+            "checkoutMoiDate",
+            "checkoutMoiTime",
+          ].includes(name)
+        ) {
+          reqForm.dataset.scheduleTouched = "1";
+        }
+        if (name === "lyDo") {
+          const k = `${reqForm.elements.loai?.value || ""}:${reqForm.elements.buoiHocId?.value || ""}`;
+          requestDrafts.lastReason = value;
+          requestDrafts.byKey[k] = value;
+        }
         validateRequest();
+      }
       if (
         event.target.closest(`#${p}-log-form`) &&
         event.target.matches("[data-time24],input[type=date]")
@@ -1866,6 +2045,8 @@ window.TeachingPortal = (() => {
           }
           body.buoiHocId = Number(body.buoiHocId);
           await api(ep.requests, "post", body);
+          requestDrafts.lastReason = "";
+          delete requestDrafts.byKey[`${body.loai}:${body.buoiHocId}`];
         } else if (form.id === `${p}-availability-form`) {
           await api(
             ep.availability + (form.dataset.id ? "/" + form.dataset.id : ""),

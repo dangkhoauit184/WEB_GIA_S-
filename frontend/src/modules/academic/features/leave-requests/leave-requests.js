@@ -42,32 +42,52 @@ window.AdminClassLeave = {
     Admin.$('staffApproveBody').querySelectorAll('[data-action]').forEach(button => button.addEventListener('click', () => {
       const rejected = button.dataset.action === 'reject-personal';
       const target = requests.find(item => String(item.id) === String(button.dataset.id));
-      const isMainReschedule = !rejected && target?.doiTuong === 'day_chinh' && /^\[Đổi lịch\]/.test(String(target?.lyDo || ''));
-      const schedule = row => `${Admin.date(row.ngay)} ${row.gioBatDau.slice(0, 5)}–${row.gioKetThuc.slice(0, 5)}`;
+      const rawReason = String(target?.lyDo || '').trim();
+      const isMainReschedule = !rejected && target?.doiTuong === 'day_chinh' && /^\[Đổi lịch\]/.test(rawReason);
+      const isAssistantTimeChange = !rejected && target?.doiTuong === 'tro_giang' && /^\[Đổi giờ\]/.test(rawReason);
+      const isAssistantBusy = !rejected && target?.doiTuong === 'tro_giang' && !isAssistantTimeChange;
+      const schedule = row => `${Admin.date(row.ngay)} ${(row.gioBatDau || '').slice(0, 5)}–${(row.gioKetThuc || '').slice(0, 5)}`;
       if (isMainReschedule && !target.lichDeXuat) {
-        toast('Không đọc được lịch đề xuất. Vui lòng kiểm tra đơn trước khi duyệt.', 'err');
+        toast('Không đọc được lịch đề xuất. Vui lòng kiểm tra hoặc từ chối đơn để người dạy gửi lại.', 'err');
         return;
       }
       const summaryText = target
         ? `Đơn #${target.id} · ${target.nguoiGui}${target.tenHocVien ? ' (HV: ' + target.tenHocVien + ')' : ''} · Lớp ${target.maLop} · Lịch hiện tại ${schedule(target)}.`
         : `Đơn #${button.dataset.id}`;
       if (!rejected) {
-        const confirmBody = isMainReschedule
-          ? `${summaryText} Lịch đề xuất ${schedule(target.lichDeXuat)}. Duyệt đơn sẽ tự động cập nhật ngày/giờ ca học theo khung giờ đề xuất, đồng bộ lại mốc tính công và gửi thông báo cho giáo viên, trợ giảng và phụ huynh.`
-          : `Xác nhận duyệt ${summaryText}`;
+        let dialogTitle = 'Duyệt đơn xin nghỉ cá nhân của học viên';
+        let confirmBody = `Xác nhận duyệt ${summaryText} Học viên được ghi nhận nghỉ cá nhân; buổi học gốc của lớp vẫn diễn ra bình thường và Giáo vụ có thể xếp buổi học bù riêng nếu có thỏa thuận.`;
+        let successMsg = 'Đã duyệt đơn nghỉ cá nhân và gửi thông báo cho người gửi.';
+        if (isMainReschedule) {
+          dialogTitle = 'Duyệt & áp dụng lịch đổi ca dạy';
+          confirmBody = `${summaryText} Lịch đề xuất ${schedule(target.lichDeXuat)}. Duyệt đơn sẽ tự động cập nhật ngày/giờ ca học theo khung giờ đề xuất, đồng bộ lại mốc tính công và gửi thông báo cho giáo viên, trợ giảng và phụ huynh.`;
+          successMsg = 'Đã duyệt đơn, cập nhật lịch ca học mới và gửi thông báo.';
+        } else if (isAssistantTimeChange) {
+          dialogTitle = 'Duyệt đề nghị đổi giờ hỗ trợ (Trợ giảng)';
+          const proposalPart = target?.lichDeXuat ? ` Khung giờ Trợ giảng đề xuất: ${schedule(target.lichDeXuat)}.` : '';
+          confirmBody = `${summaryText}${proposalPart} Duyệt đơn sẽ ghi nhận chấp thuận đề nghị của Trợ giảng và gửi thông báo; hệ thống KHÔNG tự đổi giờ buổi học chung của cả lớp (Giáo vụ chủ động điều phối phân công hỗ trợ nếu cần).`;
+          successMsg = 'Đã duyệt đề nghị đổi giờ hỗ trợ của Trợ giảng và gửi thông báo.';
+        } else if (isAssistantBusy) {
+          dialogTitle = 'Duyệt đơn báo bận của Trợ giảng';
+          confirmBody = `${summaryText} Xác nhận duyệt báo bận ca hỗ trợ của Trợ giảng và gửi thông báo (buổi học của lớp vẫn giữ nguyên; Giáo vụ có thể tuyển hoặc phân công Trợ giảng thay thế).`;
+          successMsg = 'Đã duyệt đơn báo bận của Trợ giảng và gửi thông báo.';
+        }
         Admin.confirmDialog(
-          isMainReschedule ? 'Duyệt & áp dụng lịch đổi ca dạy' : 'Duyệt đơn nghỉ cá nhân',
+          dialogTitle,
           confirmBody,
           async () => {
             await Admin.api(`/api/academic/leave-requests/personal/${button.dataset.id}/decide`, 'POST', { trangThai: 'da_duyet' });
-            toast(isMainReschedule ? 'Đã duyệt đơn, cập nhật lịch ca học mới và gửi thông báo.' : 'Đã duyệt đơn và gửi thông báo cho người gửi.', 'ok');
+            toast(successMsg, 'ok');
             Admin.render();
           }
         );
         return;
       }
+      const rejectTitle = target?.doiTuong === 'tro_giang'
+        ? (/^\[Đổi giờ\]/.test(rawReason) ? 'Từ chối đề nghị đổi giờ Trợ giảng' : 'Từ chối đơn báo bận Trợ giảng')
+        : (target?.doiTuong === 'day_chinh' ? 'Từ chối đơn đổi lịch ca dạy' : 'Từ chối đơn xin nghỉ cá nhân');
       Admin.formDialog({
-        title: 'Từ chối đơn nghỉ / đổi lịch',
+        title: rejectTitle,
         fields: [
           { name:'summary', type:'summary', label:summaryText, disabled:true },
           { name:'lyDoTuChoi', label:'Lý do từ chối', required:true, maxLength:255 }

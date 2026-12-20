@@ -27,4 +27,21 @@ mkdir -p /var/www/educenter/backend/writable/cache \
          /var/www/educenter/backend/writable/uploads
 chown -R www-data:www-data /var/www/educenter/backend/writable
 
+if [ "${EMAIL_WORKER_ENABLED:-false}" = "true" ] || [ "${EMAIL_WORKER_ENABLED:-0}" = "1" ]; then
+  WORKER_INTERVAL="${EMAIL_WORKER_INTERVAL:-300}"
+  case "$WORKER_INTERVAL" in
+    ''|*[!0-9]*) WORKER_INTERVAL=300 ;;
+  esac
+  if [ "$WORKER_INTERVAL" -lt 30 ]; then
+    WORKER_INTERVAL=30
+  fi
+  (
+    sleep 15
+    while true; do
+      su -m -s /bin/sh www-data -c "cd /var/www/educenter/backend && /usr/local/bin/php spark educenter:email-worker" || true
+      sleep "$WORKER_INTERVAL"
+    done
+  ) &
+fi
+
 exec docker-php-entrypoint "$@"

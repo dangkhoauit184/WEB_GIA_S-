@@ -85,7 +85,14 @@ final class AdmissionsService
             $candidate = AdmissionsRepository::candidate($request, $slots, $profile);
             if ($candidate) $people[$candidate['id']] = $candidate;
         }
-        return array_values($people);
+        $list = array_values($people);
+        usort($list, static function (array $a, array $b): int {
+            return ($b['diemPhuHop'] <=> $a['diemPhuHop'])
+                ?: ($a['soCaSapToi'] <=> $b['soCaSapToi'])
+                ?: ($b['kinhNghiemNam'] <=> $a['kinhNghiemNam'])
+                ?: ($a['id'] <=> $b['id']);
+        });
+        return $list;
     }
 
     public static function candidates(int $id): array
