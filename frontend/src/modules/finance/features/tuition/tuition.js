@@ -32,14 +32,14 @@
     StaffUI.rows('invBody', 4, list.map(row => {
       const rem = Math.max(0, Number(row.phaiThu) - Number(row.daThu));
       const isSel = selected && Number(selected.id) === Number(row.id);
-      return `<tr class="${isSel ? 'ec-row-selected' : ''}">
+      return `<tr class="${isSel ? 'ec-row-selected' : ''}" data-inv-row="${row.id}" style="cursor:pointer">
         <td><b>${Admin.esc(row.tenHocVien)}</b><br><small><span class="code-short">${Admin.esc(row.maHd)}</span> · ${Admin.esc(row.tenKhoa || 'HĐ cũ')}</small></td>
         <td><b style="white-space:nowrap">${Admin.money(row.phaiThu)}</b><br><small style="color:${rem > 0 ? 'var(--err)' : 'var(--ok)'};font-weight:600">${rem > 0 ? 'Còn: ' + Admin.money(rem) : 'Đã thu đủ'}</small></td>
         <td>${Admin.tag(invStatusLabel[row.trangThai] || row.trangThai, invStatusTone(row.trangThai))}</td>
-        <td class="act-col">${Admin.button(isSel ? 'Đang xem' : 'Chi tiết', 'select-invoice', row.id, isSel ? 'p' : '')}</td>
+        <td class="act-col">${Admin.button(isSel ? 'Đang xem' : 'Xem', 'select-invoice', row.id, isSel ? 'p' : '')}</td>
       </tr>`;
     }), 'Chưa có hóa đơn phù hợp bộ lọc.');
-    Admin.$('invBody').querySelectorAll('[data-action]').forEach(btn => btn.addEventListener('click', () => selectInvoice(Number(btn.dataset.id))));
+    Admin.$('invBody').querySelectorAll('tr[data-inv-row]').forEach(tr => tr.addEventListener('click', () => selectInvoice(Number(tr.dataset.invRow))));
   }
 
   StaffUI.register('staff-billing', 'Hóa đơn trọn khóa & Thu phí', () => Admin.api('/api/finance/tuition/invoices'), data => {
@@ -151,8 +151,8 @@
     if (!selected) { toast('Chọn hóa đơn trước khi thu tiền.', 'err'); return; }
     const targetId = selected.id;
     Admin.formDialog({
-      title: 'Admin xác nhận chứng từ thu tiền',
-      fields: [{ name:'maGiaoDich', label:'Mã chứng từ (chống thu trùng)', required:true, maxLength:60 }],
+      title: 'Xác nhận chứng từ thu tiền',
+      fields: [{ name:'maGiaoDich', label:'Mã giao dịch / chứng từ', required:true, maxLength:60 }],
       submit: 'Xác nhận thu',
       onSubmit: async body => {
         await Admin.api(`/api/finance/tuition/invoices/${targetId}/receipts`, 'POST', {
@@ -184,35 +184,43 @@
 
   let transactions = [], bankAccounts = [], payosStatus = {}, sepayStatus = {}, activePayTab = 'tx', txFilter = 'pending', txQuery = '';
 
+  const providerLabel = p => ({ VIETQR_NAPAS:'VietQR', PAYOS:'payOS', SEPAY:'SePay' }[p] || p || 'Chuyển khoản');
+
   function bankSectionHtml() {
     const autoReady = Boolean(sepayStatus.ready || payosStatus.ready);
     const statusText = sepayStatus.ready
-      ? `SePay đã kích hoạt tự động · Webhook: <span class="mono">${esc(sepayStatus.webhookUrl || '/api/finance/tuition/sepay/webhook')}</span> · Giao dịch ngân hàng khớp mã sẽ tự lập phiếu thu &amp; cộng doanh thu.`
+      ? 'Đang bật đối soát tự động qua <b>SePay</b> — giao dịch khớp mã sẽ tự động lập phiếu thu.'
       : payosStatus.ready
-        ? 'payOS đã kết nối webhook · Hệ thống chỉ ghi nhận phiếu thu sau khi xác thực giao dịch ngân hàng.'
-        : sepayStatus.enabled
-          ? `SePay chưa đủ cấu hình (${esc((sepayStatus.missing || []).join(' · '))}). Dùng đối soát thủ công hoặc bổ sung biến môi trường SePay.`
-          : payosStatus.enabled
-            ? `payOS chưa kích hoạt tự động (${esc((payosStatus.missing || []).join(' · '))}). Dùng đối soát chuyển khoản thủ công hoặc thêm tài khoản nhận học phí bên dưới.`
-            : 'Thanh toán tự động (SePay / payOS) chưa bật · Đang dùng VietQR đối soát thủ công hoặc thêm tài khoản nhận học phí bên dưới.';
+        ? 'Đang bật đối soát tự động qua <b>payOS</b>.'
+        : 'Đang sử dụng <b>VietQR đối soát thủ công</b>. Thêm hoặc chọn tài khoản ngân hàng nhận học phí bên dưới.';
+    const techDetails = (sepayStatus.webhookUrl || payosStatus.configured || sepayStatus.enabled || payosStatus.enabled)
+      ? `<details class="rpt-how" style="margin:0 0 12px"><summary>Thông tin kết nối đối soát tự động</summary><div style="margin-top:6px;font-size:12px;color:var(--g600)">
+          ${sepayStatus.webhookUrl ? `Webhook SePay: <span class="mono">${esc(sepayStatus.webhookUrl)}</span> <button type="button" class="btn sm" style="margin-left:6px" data-act="admin-copy-sepay-webhook">Sao chép</button>` : ''}
+          ${payosStatus.configured ? `<button type="button" class="btn sm" style="margin-left:6px" data-act="admin-connect-payos">Kiểm tra payOS</button>` : ''}
+        </div></details>`
+      : '';
     return `<div class="ec-info-box ${autoReady ? 'pri' : ''}" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
       <span>${statusText}</span>
-      <div class="row">${sepayStatus.webhookUrl ? '<button type="button" class="btn sm" data-act="admin-copy-sepay-webhook">Sao chép Webhook SePay</button>' : ''}${payosStatus.configured ? '<button type="button" class="btn sm" data-act="admin-connect-payos">Kiểm tra webhook</button>' : ''}<button type="button" class="btn p sm" data-act="admin-bank-form">+ Thêm tài khoản QR</button></div>
-    </div>` + Admin.table([
-      { label:'Ảnh QR', render:r => r.qrImageHash ? `<button type="button" class="btn sm" data-act="admin-qr-preview" data-id="${esc(r.id)}">Xem QR</button>` : 'Chưa tải ảnh' },
+      <button type="button" class="btn p sm" data-act="admin-bank-form">+ Thêm tài khoản</button>
+    </div>${techDetails}` + Admin.table([
+      { label:'Ảnh QR', render:r => r.qrImageHash ? `<button type="button" class="btn sm" data-act="admin-qr-preview" data-id="${esc(r.id)}">Xem QR</button>` : '—' },
       { label:'Ngân hàng', render:r => `${esc(r.bankName)} · <span class="mono">${esc(r.bankBin)}</span>` },
       { label:'Số tài khoản', key:'accountNo' },
       { label:'Chủ tài khoản', key:'accountName' },
-      { label:'Trạng thái', render:r => Admin.tag(r.isDefault ? 'Mặc định' : (r.active ? 'Đang dùng' : 'Ngừng dùng'), r.isDefault ? 'ok' : '') + (r.isDemo ? ' · DEMO' : '') },
-      { label:'Thao tác', render:r => `<div class="row"><button type="button" class="btn sm" data-act="admin-bank-form" data-id="${esc(r.id)}">Sửa</button>${!r.isDefault && r.active ? `<button type="button" class="btn sm p" data-act="admin-bank-default" data-id="${esc(r.id)}">Chọn mặc định</button>` : ''}</div>` }
-    ], bankAccounts, 'Chưa có tài khoản nhận học phí. Bấm “+ Thêm tài khoản QR” để cấu hình tài khoản ngân hàng.');
+      { label:'Trạng thái', render:r => Admin.tag(r.isDefault ? 'Mặc định' : (r.active ? 'Đang dùng' : 'Ngừng dùng'), r.isDefault ? 'ok' : '') + (r.isDemo ? ' · Demo' : '') },
+      { label:'Thao tác', render:r => `<div class="row"><button type="button" class="btn sm" data-act="admin-bank-form" data-id="${esc(r.id)}">Sửa</button>${!r.isDefault && r.active ? `<button type="button" class="btn sm p" data-act="admin-bank-default" data-id="${esc(r.id)}">Mặc định</button>` : ''}</div>` }
+    ], bankAccounts, 'Chưa có tài khoản nhận học phí.');
   }
 
   function transferDetails(row) {
     const details = typeof row.transferDetails === 'string' ? JSON.parse(row.transferDetails) : row.transferDetails;
     if (row.paymentReview && row.trangThai !== 'thanh_cong') return `<b class="form-error">${esc(row.paymentReview)}</b>`;
-    if (details?.bank) return `${esc(details.bank.bankName)} · ${esc(details.bank.accountNo)}<br>${esc(details.bank.accountName)}<br>Nội dung: ${esc(details.description || details.memo)}`;
-    return details?.receivingAccount ? `${esc(details.receivingAccount.bankName)} · ${esc(details.receivingAccount.accountNo)}<br>${esc(details.receivingAccount.accountName)}<br>Nội dung: ${esc(details.memo)}${details.receivingAccount.isDemo ? '<br>DEMO · Không có tiền thật' : ''}` : 'Đối chiếu chứng từ chuyển khoản';
+    const acct = details?.bank || details?.receivingAccount;
+    const memo = details?.description || details?.memo || row.maYeuCau;
+    if (acct) {
+      return `<b class="mono" style="font-size:11.5px;color:var(--pri-d)">${esc(memo)}</b><br><small style="color:var(--g600)">${esc(acct.bankName)} · ${esc(acct.accountNo)}${acct.isDemo ? ' (Demo)' : ''}</small>`;
+    }
+    return `<span class="mono" style="font-size:11.5px">${esc(memo || '—')}</span>`;
   }
 
   function renderTxTable() {
@@ -229,8 +237,8 @@
     body.innerHTML = list.map(row => `<tr>
       <td><b class="code-short">GD-${row.id}</b><br><small>${esc(Admin.date(row.createdAt))}</small></td>
       <td><b>${esc(row.maHd)}</b><br><small>${esc(row.tenHocVien || '—')} · PH ${esc(row.tenPhuHuynh || '—')}</small></td>
-      <td><b style="color:var(--ok);white-space:nowrap">${money(row.soTien)}</b><br>${Admin.tag(row.nhaCungCap, 'i')}</td>
-      <td><div class="clamp-2" style="font-size:11.5px" title="${esc(row.maYeuCau)}"><span class="code-short">${esc(row.maYeuCau)}</span><br>${transferDetails(row)}</div></td>
+      <td><b style="color:var(--ok);white-space:nowrap">${money(row.soTien)}</b><br>${Admin.tag(providerLabel(row.nhaCungCap), 'i')}</td>
+      <td title="Mã YC: ${esc(row.maYeuCau)}">${transferDetails(row)}</td>
       <td>${Admin.tag(row.trangThai === 'thanh_cong' ? 'Đã xác nhận' : ({ cho_xac_nhan:'Chờ đối soát', khoi_tao:'Khởi tạo', that_bai:'Thất bại', het_han:'Hết hạn', da_huy:'Đã hủy', huy:'Đã hủy' }[row.trangThai] || row.trangThai), row.trangThai === 'thanh_cong' ? 'ok' : (['cho_xac_nhan', 'khoi_tao'].includes(row.trangThai) ? 'w' : 'r'))}${row.trangThai === 'thanh_cong' && row.tenAdmin ? `<br><small>${esc(row.tenAdmin)}</small>` : ''}</td>
       <td class="act-col">${row.nhaCungCap === 'PAYOS' && row.trangThai !== 'thanh_cong'
         ? `<div class="act-row"><button type="button" class="btn p sm" data-act="admin-check-payos" data-id="${row.id}">Kiểm tra</button>${['khoi_tao', 'cho_xac_nhan'].includes(row.trangThai) ? `<button type="button" class="btn sm" data-act="admin-cancel-payos" data-id="${row.id}">Hủy</button>` : ''}</div>`

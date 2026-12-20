@@ -55,22 +55,22 @@ window.AdminClassLeave = {
         ? `Đơn #${target.id} · ${target.nguoiGui}${target.tenHocVien ? ' (HV: ' + target.tenHocVien + ')' : ''} · Lớp ${target.maLop} · Lịch hiện tại ${schedule(target)}.`
         : `Đơn #${button.dataset.id}`;
       if (!rejected) {
-        let dialogTitle = 'Duyệt đơn xin nghỉ cá nhân của học viên';
-        let confirmBody = `Xác nhận duyệt ${summaryText} Học viên được ghi nhận nghỉ cá nhân; buổi học gốc của lớp vẫn diễn ra bình thường và Giáo vụ có thể xếp buổi học bù riêng nếu có thỏa thuận.`;
-        let successMsg = 'Đã duyệt đơn nghỉ cá nhân và gửi thông báo cho người gửi.';
+        let dialogTitle = 'Duyệt đơn nghỉ cá nhân';
+        let confirmBody = `${summaryText}\nGhi nhận học viên nghỉ cá nhân; buổi học gốc vẫn diễn ra bình thường.`;
+        let successMsg = 'Đã duyệt đơn nghỉ cá nhân.';
         if (isMainReschedule) {
-          dialogTitle = 'Duyệt & áp dụng lịch đổi ca dạy';
-          confirmBody = `${summaryText} Lịch đề xuất ${schedule(target.lichDeXuat)}. Duyệt đơn sẽ tự động cập nhật ngày/giờ ca học theo khung giờ đề xuất, đồng bộ lại mốc tính công và gửi thông báo cho giáo viên, trợ giảng và phụ huynh.`;
-          successMsg = 'Đã duyệt đơn, cập nhật lịch ca học mới và gửi thông báo.';
+          dialogTitle = 'Duyệt & đổi lịch ca dạy';
+          confirmBody = `${summaryText}\nĐổi sang ${schedule(target.lichDeXuat)} và gửi thông báo cho lớp.`;
+          successMsg = 'Đã duyệt đơn và cập nhật lịch ca học mới.';
         } else if (isAssistantTimeChange) {
-          dialogTitle = 'Duyệt đề nghị đổi giờ hỗ trợ (Trợ giảng)';
-          const proposalPart = target?.lichDeXuat ? ` Khung giờ Trợ giảng đề xuất: ${schedule(target.lichDeXuat)}.` : '';
-          confirmBody = `${summaryText}${proposalPart} Duyệt đơn sẽ ghi nhận chấp thuận đề nghị của Trợ giảng và gửi thông báo; hệ thống KHÔNG tự đổi giờ buổi học chung của cả lớp (Giáo vụ chủ động điều phối phân công hỗ trợ nếu cần).`;
-          successMsg = 'Đã duyệt đề nghị đổi giờ hỗ trợ của Trợ giảng và gửi thông báo.';
+          dialogTitle = 'Duyệt đổi giờ Trợ giảng';
+          const proposalPart = target?.lichDeXuat ? ` Đề xuất: ${schedule(target.lichDeXuat)}.` : '';
+          confirmBody = `${summaryText}${proposalPart}\nChấp thuận đề nghị Trợ giảng (không đổi giờ buổi học chung của lớp).`;
+          successMsg = 'Đã duyệt đề nghị đổi giờ Trợ giảng.';
         } else if (isAssistantBusy) {
-          dialogTitle = 'Duyệt đơn báo bận của Trợ giảng';
-          confirmBody = `${summaryText} Xác nhận duyệt báo bận ca hỗ trợ của Trợ giảng và gửi thông báo (buổi học của lớp vẫn giữ nguyên; Giáo vụ có thể tuyển hoặc phân công Trợ giảng thay thế).`;
-          successMsg = 'Đã duyệt đơn báo bận của Trợ giảng và gửi thông báo.';
+          dialogTitle = 'Duyệt báo bận Trợ giảng';
+          confirmBody = `${summaryText}\nGhi nhận Trợ giảng báo bận; buổi học của lớp vẫn giữ nguyên.`;
+          successMsg = 'Đã duyệt đơn báo bận Trợ giảng.';
         }
         Admin.confirmDialog(
           dialogTitle,
@@ -153,6 +153,14 @@ window.AdminClassLeave = {
       <td>${Admin.esc(row.nguoiXep)}</td>
       <td><span class="clamp-2">${Admin.esc(row.ghiChu || '—')}</span></td>
     </tr>`), 'Chưa có buổi học bù cá nhân nào được xếp.');
+
+    Admin.$('staffOpenMakeupBtn')?.addEventListener('click', async () => {
+      try {
+        await loadAdminCalendar();
+        openSessionForm(null, { makeup: true });
+      } catch (error) { toast(error.message, 'err'); }
+    });
+    if (Admin.$('staffOpenMakeupBtn')) Admin.$('staffOpenMakeupBtn').disabled = !StaffUI.can('VanHanhBuoiHoc', 'add');
 
     renderPersonal();
     switchTab(activeTab);

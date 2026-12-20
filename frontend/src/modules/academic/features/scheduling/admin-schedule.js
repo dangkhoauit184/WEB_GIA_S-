@@ -51,6 +51,8 @@ function renderSharedCalendar(targetContainerId, roleScope){
     `Tháng ${pad(calCurrentDate.getMonth()+1)} / ${calCurrentDate.getFullYear()}`;
 
   const isStaffOrAdmin = (roleScope === 'admin' || roleScope === 'staff');
+  const canAddSession = isStaffOrAdmin && StaffUI.can('VanHanhBuoiHoc', 'add');
+  const hasActiveCalFilter = Boolean(calFilters.branch || calFilters.teacher || calFilters.classCode || calFilters.subject || calFilters.status);
 
   let filterBarHtml = '';
   if(isStaffOrAdmin){
@@ -67,7 +69,7 @@ function renderSharedCalendar(targetContainerId, roleScope){
           <option value="makeup" ${calFilters.status==='makeup'?'selected':''}>Buổi dạy bù</option>
           <option value="cancelled" ${calFilters.status==='cancelled'?'selected':''}>Đã hủy</option>
         </select>
-        <button type="button" class="btn sm" data-act="cal-reset" style="margin-left:auto;color:var(--err)">Đặt lại lọc</button>
+        ${hasActiveCalFilter ? '<button type="button" class="btn sm" data-act="cal-reset" style="margin-left:auto;color:var(--err)">Đặt lại lọc</button>' : ''}
       </div>
     `;
   }
@@ -90,7 +92,7 @@ function renderSharedCalendar(targetContainerId, roleScope){
           </div>
           <div class="cal-col-body">
             ${daySessions.length > 0 ? daySessions.map(s => renderSessionCardHtml(s)).join('') : '<div class="cal-col-empty">—</div>'}
-            ${roleScope==='staff' ? `<button type="button" data-act="open-session-form" data-id="${dYMD}" class="btn sm" style="margin-top:auto;width:100%;font-size:10.5px;padding:3px;justify-content:center;border-style:dashed;color:var(--g500)">+ Thêm ca</button>` : ''}
+            ${canAddSession ? `<button type="button" data-act="open-session-form" data-id="${dYMD}" class="btn sm" style="margin-top:auto;width:100%;font-size:10.5px;padding:3px;justify-content:center;border-style:dashed;color:var(--g500)">+ Thêm ca</button>` : ''}
           </div>
         </div>
       `;
@@ -123,7 +125,7 @@ function renderSharedCalendar(targetContainerId, roleScope){
         <div class="cal-month-cell ${isToday?'is-today':''} ${isOther?'other-month':''}">
           <div class="row-b" style="margin-bottom:2px">
             <span style="font-size:11px;font-weight:700;color:${isToday?'var(--pri-d)':'var(--g700)'}">${d.getDate()}</span>
-            ${roleScope==='staff' ? `<button type="button" data-act="open-session-form" data-id="${dYMD}" style="border:0;background:0;font-size:10px;color:var(--pri);font-weight:700">+</button>` : ''}
+            ${canAddSession ? `<button type="button" data-act="open-session-form" data-id="${dYMD}" style="border:0;background:0;font-size:10px;color:var(--pri);font-weight:700" title="Thêm ca">+</button>` : ''}
           </div>
           <div style="display:flex;flex-direction:column;gap:2px">
             ${daySessions.slice(0,2).map(s => `
@@ -131,7 +133,7 @@ function renderSharedCalendar(targetContainerId, roleScope){
                 <span>${s.startTime}</span> <b>${Admin.esc(s.classCode)}</b>
               </div>
             `).join('')}
-            ${daySessions.length > 2 ? `<span style="font-size:9.5px;color:var(--pri-d);font-weight:600">+${daySessions.length-2} ca nữa</span>` : ''}
+            ${daySessions.length > 2 ? `<button type="button" class="cal-m-more" data-act="cal-jump-day" data-date="${dYMD}">+${daySessions.length-2} ca nữa</button>` : ''}
           </div>
         </div>
       `;
@@ -211,35 +213,44 @@ function renderSessionCardHtml(s){
   `;
 }
 
+function renderCurrentCalendarNow(){
+  if(document.getElementById('adminCalContainer')) renderSharedCalendar('adminCalContainer','admin');
+  if(document.getElementById('staffCalContainer')) renderSharedCalendar('staffCalContainer','staff');
+}
+
 function setCalViewMode(mode, cid, role){
   calViewMode = mode;
+  renderCurrentCalendarNow();
   refreshActiveCalendars();
 }
 
 function onCalFilterChange(key, val){
   calFilters[key] = val;
-  refreshActiveCalendars();
+  renderCurrentCalendarNow();
 }
 
 function resetCalFilters(){
   calFilters = { branch:'', teacher:'', classCode:'', subject:'', status:'' };
-  refreshActiveCalendars();
+  renderCurrentCalendarNow();
 }
 
 function calPrevPeriod(cid, role){
   if(calViewMode==='week') calCurrentDate = addDays(calCurrentDate, -7);
   else calCurrentDate = new Date(calCurrentDate.getFullYear(), calCurrentDate.getMonth()-1, 1);
+  renderCurrentCalendarNow();
   refreshActiveCalendars();
 }
 
 function calNextPeriod(cid, role){
   if(calViewMode==='week') calCurrentDate = addDays(calCurrentDate, 7);
   else calCurrentDate = new Date(calCurrentDate.getFullYear(), calCurrentDate.getMonth()+1, 1);
+  renderCurrentCalendarNow();
   refreshActiveCalendars();
 }
 
 function calGoToday(cid, role){
   calCurrentDate = new Date();
+  renderCurrentCalendarNow();
   refreshActiveCalendars();
 }
 
@@ -356,7 +367,7 @@ function openSessionDetail(id) {
   if(!session)return;
   selectedSessionId=id;
   document.getElementById('dtModalTitle').textContent=session.classCode+' · '+fmtCalDate(session.date);
-  document.getElementById('dtModalContent').innerHTML=`<div class="item"><span>Lớp</span><b>${Admin.esc(session.className)}${session.loaiLop?` <span class="tag i">${Admin.esc(CLASS_TYPE_LABELS[session.loaiLop]||session.loaiLop)}</span>`:''}</b></div><div class="item"><span>Thời gian</span><b>${session.startTime} – ${session.endTime}</b></div><div class="item"><span>Người dạy</span><b>${Admin.esc(session.mainTeacher||'Chưa phân công')}</b></div><div class="item"><span>Trợ giảng</span><b>${Admin.esc(session.ta||'—')}</b></div><div class="item"><span>Địa điểm</span><span>${Admin.esc(session.room ? (session.branch+' · '+session.room) : session.branch)}</span></div><p>${Admin.esc(session.topic)}</p>${session.isOnline&&/^https?:\/\//i.test(session.onlineLink)?`<p><a target="_blank" rel="noopener noreferrer" href="${Admin.esc(session.onlineLink)}">Mở phòng học trực tuyến</a></p>`:''}<div class="modal-act">${(session.status==='upcoming'||session.status==='makeup')&&StaffUI.can('VanHanhBuoiHoc','add')&&session.chuaBatDau&&typeof openShiftRecruitmentForm==='function'?`<button type="button" class="btn sm p" data-act="open-shift-recruit-for-session" data-id="${session._id}">Đăng tuyển GV / Gia sư / TG</button>`:''}${(session.status==='upcoming'||session.status==='makeup')&&StaffUI.can('VanHanhBuoiHoc','edit')?`<button type="button" class="btn sm" data-act="reschedule-session-detail">Chỉnh sửa / Dời lịch</button>${session.chuaBatDau&&!session.lyDoKhongXoa?'<button type="button" class="btn sm danger" data-act="delete-session-detail">Xóa ca học</button>':''}${Admin.user.role==='ADMIN'?'<button type="button" class="btn sm danger" data-act="cancel-session-detail">Admin hủy buổi</button>':''}`:''}</div>`;
+  document.getElementById('dtModalContent').innerHTML=`<div class="item"><span>Lớp</span><b>${Admin.esc(session.className)}${session.loaiLop?` <span class="tag i">${Admin.esc(CLASS_TYPE_LABELS[session.loaiLop]||session.loaiLop)}</span>`:''}</b></div><div class="item"><span>Thời gian</span><b>${session.startTime} – ${session.endTime}</b></div><div class="item"><span>Người dạy</span><b>${Admin.esc(session.mainTeacher||'Chưa phân công')}</b></div><div class="item"><span>Trợ giảng</span><b>${Admin.esc(session.ta||'—')}</b></div><div class="item"><span>Địa điểm</span><span>${Admin.esc(session.room ? (session.branch+' · '+session.room) : session.branch)}</span></div>${session.topic?`<p>${Admin.esc(session.topic)}</p>`:''}${session.isOnline&&/^https?:\/\//i.test(session.onlineLink)?`<p><a target="_blank" rel="noopener noreferrer" href="${Admin.esc(session.onlineLink)}">Mở phòng học trực tuyến</a></p>`:''}<div class="modal-act">${(session.status==='upcoming'||session.status==='makeup')&&StaffUI.can('VanHanhBuoiHoc','add')&&session.chuaBatDau&&typeof openShiftRecruitmentForm==='function'?`<button type="button" class="btn sm p" data-act="open-shift-recruit-for-session" data-id="${session._id}">Đăng tuyển ca</button>`:''}${(session.status==='upcoming'||session.status==='makeup')&&StaffUI.can('VanHanhBuoiHoc','edit')?`<button type="button" class="btn sm" data-act="reschedule-session-detail">Sửa / Dời lịch</button>${session.chuaBatDau&&!session.lyDoKhongXoa?'<button type="button" class="btn sm danger" data-act="delete-session-detail">Xóa ca</button>':''}${Admin.user.role==='ADMIN'?'<button type="button" class="btn sm danger" data-act="cancel-session-detail">Hủy buổi</button>':''}`:''}</div>`;
   if(StaffUI.can('VanHanhBuoiHoc','edit') && session.chuaBatDau && session.lyDoKhongXoa) {
     document.getElementById('dtModalContent').insertAdjacentHTML('beforeend',`<p class="form-error">${Admin.esc(session.lyDoKhongXoa)}</p>`);
   }
@@ -377,15 +388,18 @@ function deleteSessionDetail(){
 }
 function cancelSessionDetail(){
   const row=SESSIONS.find(item=>item.id===selectedSessionId);
-  Admin.formDialog({title:'Admin xác nhận hủy buổi cả lớp',fields:[{name:'lyDo',label:'Lý do',required:true,maxLength:255}],onSubmit:async body=>{
+  Admin.formDialog({title:'Hủy buổi học cả lớp',fields:[{name:'lyDo',label:'Lý do hủy',required:true,maxLength:255}],onSubmit:async body=>{
     await Admin.api(`/api/academic/scheduling/sessions/${row._id}`,'PUT',{trangThai:'huy',huyBoi:'trung_tam',lyDoHuyDoi:body.lyDo});
-    closeModalSessionDetail();toast('Đã hủy buổi và ghi dấu vết Admin.','ok');await refreshActiveCalendars();
+    closeModalSessionDetail();toast('Đã hủy buổi học.','ok');await refreshActiveCalendars();
   }});
 }
-function openSessionForm(id){
+function openSessionForm(id, opts){
   const row=SESSIONS.find(item=>item.id===id);
+  const presetMakeup = !row && Boolean(opts && opts.makeup);
   editingSessionId=row?row._id:null;makeupOriginId=row?.buoiGocId||null;
   document.getElementById('sessionFormElement').reset();
+  const titleEl=document.getElementById('sfModalTitle');
+  if(titleEl) titleEl.textContent=row?'Sửa / Dời lịch ca học':(presetMakeup?'Xếp buổi học bù':'Xếp ca học');
   const classes=CLASSES.filter(item=>['sap_bat_dau','dang_hoc'].includes(item.trangThai)||item.id===row?.lopId);
   document.getElementById('sfClassSelect').innerHTML=classes.map(item=>`<option value="${item.id}">${Admin.esc(item.code+' · '+item.name+(item.loaiLop?' ('+(CLASS_TYPE_LABELS[item.loaiLop]||item.loaiLop)+')':''))}</option>`).join('');
   document.getElementById('sfClassSelect').disabled=Boolean(row);
@@ -407,7 +421,7 @@ function openSessionForm(id){
   document.getElementById('sfIsRecurring').checked=false;
   document.getElementById('sfIsRecurring').disabled=Boolean(row);
   document.getElementById('sfRecurOptions').style.display='none';
-  document.getElementById('sfSessionType').value=row?.loai==='bu'?'makeup':'upcoming';
+  document.getElementById('sfSessionType').value=(row?.loai==='bu' || presetMakeup)?'makeup':'upcoming';
   document.getElementById('sfMakeupScope').value=row?.phamViBu||'ca_nhan';
   onSfTypeChanged();
   if(row){
@@ -488,7 +502,10 @@ function exportSchedulePdf(){
 function onSfTypeChanged(){
   const makeup=document.getElementById('sfSessionType').value==='makeup';
   document.getElementById('sfMakeupWrap').style.display=makeup?'block':'none';
-  document.getElementById('sfMakeupStudent').disabled=document.getElementById('sfMakeupScope').value==='ca_lop';
+  const scopeIsClass=document.getElementById('sfMakeupScope').value==='ca_lop';
+  const stuSel=document.getElementById('sfMakeupStudent');
+  stuSel.disabled=scopeIsClass;
+  if(stuSel.parentElement) stuSel.parentElement.style.display=scopeIsClass?'none':'';
 }
 function onSfBranchChanged(){syncSfRoomForBranch();checkSfConflicts();}
 function checkSfConflicts(){
@@ -522,6 +539,15 @@ Admin.actions({
   'cal-today': el => calGoToday(el.dataset.cid, el.dataset.role),
   'cal-next': el => calNextPeriod(el.dataset.cid, el.dataset.role),
   'cal-mode': el => setCalViewMode(el.dataset.mode, el.dataset.cid, el.dataset.role),
+  'cal-jump-day': el => {
+    const raw = el.dataset.date;
+    if (!raw) return;
+    const [y, m, d] = raw.split('-').map(Number);
+    calCurrentDate = new Date(y, m - 1, d);
+    calViewMode = 'week';
+    renderCurrentCalendarNow();
+    refreshActiveCalendars();
+  },
   'cal-pick-month': (el, ev) => {
     ev?.stopPropagation();
     const curYm=`${calCurrentDate.getFullYear()}-${pad(calCurrentDate.getMonth()+1)}`;

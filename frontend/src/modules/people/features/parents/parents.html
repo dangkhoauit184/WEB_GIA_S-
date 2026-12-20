@@ -38,7 +38,7 @@
                 <rect x="3" y="16" width="7" height="5" rx="1" />
               </svg>
             </span>
-            Tổng quan theo dõi con
+            Tổng quan
           </button>
           <button type="button" data-tab="schedule">
             <span class="nav-icon">
@@ -49,7 +49,7 @@
                 <line x1="3" y1="10" x2="21" y2="10" />
               </svg>
             </span>
-            Lịch học của con
+            Lịch học
           </button>
           <button type="button" data-tab="homework">
             <span class="nav-icon">
@@ -82,7 +82,7 @@
                 />
               </svg>
             </span>
-            Đơn xin nghỉ học cá nhân
+            Xin nghỉ học
           </button>
         </nav>
       </aside>
@@ -155,7 +155,7 @@
                   <span style="font-size:11px;color:var(--pri-d);font-weight:600;display:block;margin-top:2px">Phụ huynh</span>
                 </div>
                 <button class="ud-item" type="button" data-account-action="view">Hồ sơ cá nhân</button>
-                <button class="ud-item" type="button" data-account-action="edit">Chỉnh sửa hồ sơ cá nhân</button>
+                <button class="ud-item" type="button" data-account-action="edit">Sửa hồ sơ</button>
                 <button class="ud-item" type="button" data-account-action="password">Đổi mật khẩu</button>
                 <button class="ud-item danger" type="button" data-account-action="logout">Đăng xuất</button>
               </div>
@@ -198,19 +198,7 @@
           <section id="parent-dash" class="parent-screen" data-screen="dash">
             <div class="pg-head">
               <div>
-                <h1>Tổng quan theo dõi con</h1>
-                <p class="sub">
-                  Theo dõi buổi học, kết quả và học phí của
-                  <span data-student-name>con</span>.
-                </p>
-              </div>
-              <div class="row">
-                <button class="btn sm" type="button" data-tab="billing">
-                  Học phí &amp; Thanh toán
-                </button>
-                <button class="btn p sm" type="button" data-tab="schedule">
-                  Xem lịch học
-                </button>
+                <h1>Tổng quan</h1>
               </div>
             </div>
             <div class="g2eq">
@@ -254,11 +242,7 @@
           >
             <div class="pg-head">
               <div>
-                <h1>Thời khóa biểu của con</h1>
-                <p class="sub">
-                  Lịch học và các buổi học bù của
-                  <span data-student-name>con</span>.
-                </p>
+                <h1>Lịch học</h1>
               </div>
               <div class="row">
                 <button
@@ -275,7 +259,7 @@
                   data-action="leave"
                   data-needs-child
                 >
-                  Gửi đơn xin nghỉ
+                  Xin nghỉ học
                 </button>
               </div>
             </div>
@@ -326,14 +310,14 @@
                     class="on"
                     aria-pressed="true"
                   >
-                    Lịch Tuần
+                    Tuần
                   </button>
                   <button
                     type="button"
                     data-calendar-view="month"
                     aria-pressed="false"
                   >
-                    Lịch Tháng
+                    Tháng
                   </button>
                   <button
                     type="button"
@@ -355,11 +339,7 @@
           >
             <div class="pg-head">
               <div>
-                <h1>Bài tập &amp; Kết quả học tập</h1>
-                <p class="sub">
-                  Chuyên cần, điểm chấm bài và nhận xét của giáo viên theo từng
-                  buổi.
-                </p>
+                <h1>Bài tập &amp; Kết quả</h1>
               </div>
               <div class="row">
                 <button
@@ -368,7 +348,7 @@
                   data-action="print-progress"
                   data-needs-child
                 >
-                  In / Lưu PDF phiếu học tập
+                  In phiếu học tập
                 </button>
               </div>
             </div>
@@ -401,10 +381,6 @@
             <div class="pg-head">
               <div>
                 <h1>Học phí &amp; Thanh toán</h1>
-                <p class="sub">
-                  Hóa đơn và thanh toán của
-                  <span data-student-name>con</span>.
-                </p>
               </div>
               <button
                 class="btn p sm"
@@ -412,7 +388,7 @@
                 data-action="enroll-course"
                 data-needs-child
               >
-                + Đăng ký Khóa học &amp; QR
+                + Đăng ký khóa học
               </button>
             </div>
             <div class="card">
@@ -459,8 +435,7 @@
           >
             <div class="pg-head">
               <div>
-                <h1>Đơn xin nghỉ học cá nhân</h1>
-                <p class="sub">Theo dõi đơn đã gửi và phản hồi của Giáo vụ.</p>
+                <h1>Xin nghỉ học</h1>
               </div>
               <button
                 class="btn warn sm"
@@ -468,7 +443,7 @@
                 data-action="leave"
                 data-needs-child
               >
-                Gửi đơn xin nghỉ
+                + Xin nghỉ học
               </button>
             </div>
             <div class="card">
@@ -498,7 +473,6 @@
             <div class="pg-head">
               <div>
                 <h1>Thông báo</h1>
-                <p class="sub">Thông tin từ Trung tâm và Giáo vụ.</p>
               </div>
               <button
                 class="btn sm"
@@ -506,7 +480,7 @@
                 type="button"
                 data-action="read-all"
               >
-                Đánh dấu tất cả đã đọc
+                Đọc tất cả
               </button>
             </div>
             <div class="card" id="notificationsListContainer"></div>

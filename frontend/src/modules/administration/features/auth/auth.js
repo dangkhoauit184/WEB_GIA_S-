@@ -20,11 +20,14 @@ document.addEventListener('DOMContentLoaded', () => {
   let googleAuthBusy = false;
 
   // Toggle ẩn/hiện mật khẩu
+  const EYE_OPEN = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const EYE_OFF = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
   if (togglePasswordBtn) {
     togglePasswordBtn.addEventListener('click', () => {
       const isPassword = passwordInput.type === 'password';
       passwordInput.type = isPassword ? 'text' : 'password';
-      togglePasswordBtn.textContent = isPassword ? '🙈' : '👁️';
+      togglePasswordBtn.innerHTML = isPassword ? EYE_OFF : EYE_OPEN;
+      togglePasswordBtn.setAttribute('aria-label', isPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu');
     });
   }
 
@@ -113,11 +116,10 @@ document.addEventListener('DOMContentLoaded', () => {
       const res = await HttpService.get('/auth/google/config');
       const cfg = res?.data || res || {};
       if (!cfg.enabled || !cfg.clientId) {
-        if (btnGoogleFallback) {
-          btnGoogleFallback.disabled = true;
-          btnGoogleFallback.title = 'Máy chủ chưa cấu hình GOOGLE_CLIENT_ID';
-        }
-        setGoogleNote('Đăng nhập Google chưa được cấu hình trên máy chủ.');
+        const divider = document.getElementById('authGoogleDivider');
+        const section = document.getElementById('googleAuthSection');
+        if (divider) divider.hidden = true;
+        if (section) section.hidden = true;
         return;
       }
 
@@ -197,7 +199,7 @@ document.addEventListener('DOMContentLoaded', () => {
       showAlert(err.message || 'Đăng nhập không thành công. Vui lòng kiểm tra lại thông tin.');
     } finally {
       btnSubmit.disabled = false;
-      btnSubmit.textContent = 'Đăng nhập vào Hệ thống';
+      btnSubmit.textContent = 'Đăng nhập';
     }
   });
 
@@ -236,6 +238,7 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   if (closeForgot) closeForgot.addEventListener('click', hideForgot);
   if (cancelForgot) cancelForgot.addEventListener('click', hideForgot);
+  if (modalForgot) modalForgot.addEventListener('click', (e) => { if (e.target === modalForgot) hideForgot(); });
 
   if (btnSendOtp) {
     btnSendOtp.addEventListener('click', async () => {
@@ -255,7 +258,7 @@ document.addEventListener('DOMContentLoaded', () => {
         setModalAlert(forgotAlert, err.message || 'Không thể gửi mã OTP. Vui lòng kiểm tra lại thông tin.');
       } finally {
         btnSendOtp.disabled = false;
-        btnSendOtp.textContent = 'Lấy mã OTP';
+        btnSendOtp.textContent = 'Gửi mã OTP';
       }
     });
   }
@@ -334,6 +337,13 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   if (closeReg) closeReg.addEventListener('click', hideReg);
   if (cancelReg) cancelReg.addEventListener('click', hideReg);
+  if (modalReg) modalReg.addEventListener('click', (e) => { if (e.target === modalReg) hideReg(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (modalForgot?.classList.contains('show')) hideForgot();
+      if (modalReg?.classList.contains('show')) hideReg();
+    }
+  });
 
   if (regForm) {
     regForm.addEventListener('submit', async (e) => {
@@ -380,7 +390,7 @@ document.addEventListener('DOMContentLoaded', () => {
           confirmPassword
         });
         hideReg();
-        showAlert(`Đăng ký tài khoản Phụ huynh [${hoTen}] thành công! Mời bạn đăng nhập.`, 'success');
+        showAlert(`Đăng ký tài khoản Phụ huynh ${hoTen} thành công! Mời bạn đăng nhập.`, 'success');
         usernameInput.value = username;
         passwordInput.value = '';
         passwordInput.focus();
@@ -389,7 +399,7 @@ document.addEventListener('DOMContentLoaded', () => {
       } finally {
         if (btnSubmitRegister) {
           btnSubmitRegister.disabled = false;
-          btnSubmitRegister.textContent = 'Xác nhận tạo tài khoản';
+          btnSubmitRegister.textContent = 'Tạo tài khoản';
         }
       }
     });

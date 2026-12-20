@@ -116,6 +116,7 @@
   gap: 12px; align-items: end;
 }
 @media(max-width: 960px) { .cat-crud-grid { grid-template-columns: 1fr 1fr; } }
+@media(max-width: 600px) { .cat-crud-grid { grid-template-columns: 1fr; } .cat-crud-grid button[type="submit"] { width: 100%; justify-content: center; } }
 .cat-crud-grid > div { min-width: 0; }
 .cat-crud-grid label { margin: 0 0 5px; font-size: 12px; font-weight: 600; color: var(--g700); display: block; }
 .cat-crud-grid input, .cat-crud-grid select { height: 36px; background: var(--w); width: 100%; }

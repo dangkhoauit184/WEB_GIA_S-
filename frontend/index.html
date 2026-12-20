@@ -453,6 +453,7 @@
       color: var(--landing-ink);
     }
     .l-center-contact[hidden] { display: none; }
+    [hidden] { display: none !important; }
     .l-center-contact a {
       color: var(--pri-d, #0f766e);
       font-weight: 700;
@@ -992,7 +993,7 @@
       <a href="index.html" class="l-brand">
         <span class="l-brand-mark" aria-hidden="true">E</span>
         <span>
-          <span class="l-brand-name">EduCenter ERP</span>
+          <span class="l-brand-name">EduCenter</span>
           <span class="l-brand-sub">Trung tâm Gia sư &amp; Bồi dưỡng Văn hóa</span>
         </span>
       </a>
@@ -1006,7 +1007,7 @@
 
       <div id="authNavButtons" class="l-header-actions">
         <a href="#consultation" class="btn sm">Tư vấn</a>
-        <a href="src/modules/administration/features/auth/auth.html" class="btn p sm">Đăng nhập</a>
+        <a href="/login" class="btn p sm">Đăng nhập</a>
       </div>
     </div>
   </header>
@@ -1016,50 +1017,50 @@
     <section class="l-hero">
       <div class="landing-wrap l-hero-grid">
         <div>
-          <span class="l-eyebrow">Quản lý đào tạo &amp; gia sư minh bạch</span>
+          <span class="l-eyebrow">Đào tạo &amp; gia sư minh bạch</span>
           <h1>Học tập bài bản theo lớp nhóm nhỏ và <span class="l-hl">gia sư kèm riêng</span></h1>
           <p class="l-hero-lead">
-            EduCenter tổ chức các khóa bồi dưỡng văn hóa và kèm 1:1, 1:2 theo chương trình phổ thông. Phụ huynh theo dõi lịch học, sổ nhận xét buổi học, bài tập và học phí trọn khóa trực tiếp trên hệ thống.
+            Các khóa bồi dưỡng văn hóa và kèm 1:1, 1:2 theo chương trình phổ thông. Theo dõi lịch học, điểm số, nhận xét từng buổi và học phí trọn khóa trực tuyến.
           </p>
           <div class="l-hero-cta">
-            <a href="#courses" class="btn p">Xem khóa học đang mở</a>
+            <a href="#courses" class="btn p">Xem khóa học</a>
             <a href="#consultation" class="btn">Đăng ký tư vấn</a>
-            <a href="src/modules/administration/features/auth/auth.html" class="btn" id="heroPortalLink">Đăng nhập cổng học tập</a>
+            <a href="/app" class="btn" id="heroPortalLink" hidden>Vào cổng làm việc</a>
           </div>
         </div>
 
         <aside class="l-summary-card" aria-label="Thông tin vận hành hiện tại">
-          <h2 class="l-summary-title">Thông tin đang mở trên hệ thống</h2>
+          <h2 class="l-summary-title">Tổng quan trung tâm</h2>
           <div class="l-metric-grid">
             <div class="l-metric">
               <b id="statCourses">—</b>
-              <span>Khóa học đang mở đăng ký</span>
+              <span>Khóa học đang mở</span>
             </div>
             <div class="l-metric">
               <b id="statSubjects">—</b>
-              <span>Môn học đang giảng dạy</span>
+              <span>Môn học</span>
             </div>
             <div class="l-metric">
               <b id="statTeachers">—</b>
-              <span>Hồ sơ giảng dạy hoạt động</span>
+              <span>Giáo viên &amp; Gia sư</span>
             </div>
             <div class="l-metric">
               <b id="statCampuses">—</b>
-              <span>Cơ sở đào tạo hoạt động</span>
+              <span>Cơ sở đào tạo</span>
             </div>
           </div>
           <ul class="l-summary-list">
             <li>
               <svg class="l-check-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-              <span>Học phí niêm yết trọn từng khóa, chốt giá tại thời điểm đăng ký.</span>
+              <span>Học phí niêm yết trọn khóa, chốt giá ngay khi đăng ký.</span>
             </li>
             <li>
               <svg class="l-check-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-              <span>Phụ huynh xem trước đề xuất người dạy và theo dõi điểm, nhận xét sau từng buổi.</span>
+              <span>Xem trước đề xuất người dạy, cập nhật điểm &amp; nhận xét sau từng buổi.</span>
             </li>
             <li>
               <svg class="l-check-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-              <span>Xếp lớp, điểm danh, đơn nghỉ và học phí được đối soát tập trung trên một nền tảng.</span>
+              <span>Thanh toán QR, lịch học và đơn xin nghỉ quản lý tập trung.</span>
             </li>
           </ul>
         </aside>
@@ -1072,7 +1073,7 @@
         <div class="l-sec-head">
           <div>
             <h2>Khóa học &amp; Môn học đang mở</h2>
-            <p>Danh sách khóa học đang mở đăng ký và học phí trọn khóa niêm yết từ hệ thống.</p>
+            <p>Lọc theo môn học và đăng ký trực tuyến với học phí trọn khóa niêm yết.</p>
           </div>
           <div class="l-carousel-controls" data-carousel-controls="coursesListContainer" hidden>
             <button type="button" class="l-carousel-btn" data-dir="-1" aria-label="Xem khóa học trước" disabled>
@@ -1135,7 +1136,7 @@
         <div class="l-sec-head">
           <div>
             <h2>Đội ngũ giảng dạy</h2>
-            <p>Thông tin chuyên môn công khai của giáo viên, gia sư và trợ giảng đang hoạt động.</p>
+            <p>Giáo viên, gia sư và trợ giảng giàu kinh nghiệm tại trung tâm.</p>
           </div>
           <div class="l-carousel-controls" data-carousel-controls="tutorsListContainer" hidden>
             <button type="button" class="l-carousel-btn" data-dir="-1" aria-label="Xem giảng viên trước" disabled>
@@ -1162,7 +1163,7 @@
           <div class="l-sec-head" style="margin-bottom: 16px;">
             <div>
               <h2>Cơ sở đào tạo &amp; Liên hệ</h2>
-              <p>Thông tin các cơ sở đang hoạt động của trung tâm trên hệ thống.</p>
+              <p>Địa chỉ các cơ sở và kênh hỗ trợ phụ huynh.</p>
             </div>
           </div>
 
@@ -1173,36 +1174,36 @@
         </div>
 
         <div class="l-form-card">
-          <h3>Đăng ký tư vấn nhu cầu học</h3>
-          <p class="l-form-sub">Yêu cầu được ghi nhận trực tiếp về bộ phận Giáo vụ để tư vấn lộ trình phù hợp.</p>
+          <h3>Đăng ký tư vấn học tập</h3>
+          <p class="l-form-sub">Giáo vụ sẽ liên hệ tư vấn lộ trình phù hợp cho học viên.</p>
           <div id="consultAlert" class="l-alert" role="alert"></div>
 
           <form id="consultForm">
             <div class="l-form-row">
               <div class="l-field">
-                <label for="parentName">Họ và tên phụ huynh *</label>
+                <label for="parentName">Họ tên phụ huynh *</label>
                 <input type="text" id="parentName" required maxlength="150" autocomplete="name" placeholder="Nhập họ và tên">
               </div>
               <div class="l-field">
-                <label for="parentPhone">Số điện thoại liên hệ *</label>
+                <label for="parentPhone">Số điện thoại *</label>
                 <input type="tel" id="parentPhone" required maxlength="20" autocomplete="tel" placeholder="Nhập số điện thoại">
               </div>
             </div>
 
             <div class="l-field">
-              <label for="parentEmail">Email liên hệ (không bắt buộc)</label>
-              <input type="email" id="parentEmail" maxlength="150" autocomplete="email" placeholder="ten@example.com">
+              <label for="parentEmail">Email</label>
+              <input type="email" id="parentEmail" maxlength="150" autocomplete="email" placeholder="ten@example.com (tùy chọn)">
             </div>
 
             <div class="l-form-row">
               <div class="l-field">
-                <label for="subjectSelect">Môn học quan tâm</label>
+                <label for="subjectSelect">Môn học</label>
                 <select id="subjectSelect">
                   <option value="">Chọn môn học</option>
                 </select>
               </div>
               <div class="l-field">
-                <label for="gradeSelect">Khối lớp của học sinh</label>
+                <label for="gradeSelect">Khối lớp</label>
                 <select id="gradeSelect">
                   <option value="">Chọn khối lớp</option>
                 </select>
@@ -1210,15 +1211,15 @@
             </div>
 
             <div class="l-field">
-              <label for="courseSelect">Khóa học cần tư vấn</label>
+              <label for="courseSelect">Khóa học</label>
               <select id="courseSelect">
                 <option value="Tư vấn lộ trình phù hợp">Tư vấn lộ trình phù hợp</option>
               </select>
             </div>
 
             <div class="l-field">
-              <label for="parentNote">Ghi chú nhu cầu (hình thức học, khung giờ dự kiến…)</label>
-              <textarea id="parentNote" rows="3" maxlength="500" placeholder="Mô tả ngắn mục tiêu học tập và thời gian thuận tiện"></textarea>
+              <label for="parentNote">Ghi chú</label>
+              <textarea id="parentNote" rows="3" maxlength="500" placeholder="Hình thức học, khung giờ dự kiến hoặc mục tiêu…"></textarea>
             </div>
 
             <button type="submit" id="btnSubmitConsult" class="btn p" style="width: 100%; justify-content: center; padding: 10px 16px;">
@@ -1260,8 +1261,8 @@
     <div class="landing-wrap">
       <div class="l-footer-grid">
         <div>
-          <h4>EduCenter ERP</h4>
-          <p>Hệ thống quản lý trung tâm gia sư và bồi dưỡng văn hóa: tiếp nhận nhu cầu, xếp lớp, vận hành buổi học, sổ theo dõi và quản lý học phí trọn khóa.</p>
+          <h4>EduCenter</h4>
+          <p>Trung tâm Gia sư &amp; Bồi dưỡng Văn hóa — lớp nhóm nhỏ, kèm 1:1/1:2 và theo dõi tiến độ học tập trực tuyến cho phụ huynh.</p>
           <div id="footerCenterContact" style="margin-top:10px;"></div>
         </div>
         <div>
@@ -1271,7 +1272,7 @@
             <li><a href="#process">Quy trình học tập</a></li>
             <li><a href="#teachers">Đội ngũ giảng dạy</a></li>
             <li><a href="#consultation">Đăng ký tư vấn</a></li>
-            <li><a href="src/modules/administration/features/auth/auth.html">Đăng nhập hệ thống</a></li>
+            <li><a href="/login">Đăng nhập</a></li>
           </ul>
         </div>
         <div>
@@ -1283,8 +1284,8 @@
       </div>
 
       <div class="l-footer-bottom">
-        <span>© 2026 EduCenter ERP</span>
-        <span>Cổng học tập &amp; quản trị nội bộ</span>
+        <span>© 2026 EduCenter</span>
+        <span>Trung tâm Gia sư &amp; Bồi dưỡng Văn hóa</span>
       </div>
     </div>
   </footer>
@@ -1341,6 +1342,7 @@
         `;
       }
       if (heroLink) {
+        heroLink.hidden = false;
         heroLink.textContent = 'Vào cổng làm việc';
         heroLink.href = '/app';
       }
@@ -1421,11 +1423,12 @@
       }
 
       const currentUser = AccessService.getCurrentUser();
+      const roleLabels = { ADMIN:'Quản trị viên', GIAO_VU:'Giáo vụ', GIAO_VIEN:'Giáo viên', GIA_SU:'Gia sư', TRO_GIANG:'Trợ giảng', PHU_HUYNH:'Phụ huynh' };
       if (currentUser && currentUser.role !== 'PHU_HUYNH') {
         bodyEl.innerHTML = `
           ${courseBanner}
           <div style="padding:14px;border-radius:10px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:13px;">
-            Tài khoản hiện tại có vai trò <b>${escapeHtml(currentUser.role)}</b>. Chức năng đăng ký khóa học dành cho tài khoản <b>Phụ huynh</b>.
+            Tài khoản hiện tại thuộc vai trò <b>${escapeHtml(roleLabels[currentUser.role] || currentUser.role)}</b>. Chức năng đăng ký khóa học dành cho tài khoản <b>Phụ huynh</b>.
           </div>
           <div style="margin-top:16px;display:flex;justify-content:flex-end;gap:8px;">
             <a class="btn sm" href="/login?switch=1">Đăng nhập tài khoản khác</a>
@@ -1792,10 +1795,9 @@
           return `
             <article class="l-course-card">
               <div>
-                <span class="l-course-code">${escapeHtml(code)}</span>
                 ${subjectTags}
                 <h3>${escapeHtml(c.ten)}</h3>
-                <p>${escapeHtml(c.moTa || 'Khóa học thu trọn gói theo chương trình của trung tâm.')}</p>
+                <p>${escapeHtml(c.moTa || 'Khóa học trọn gói theo chương trình của trung tâm.')}</p>
               </div>
               <div class="l-course-foot">
                 <div class="l-price">${escapeHtml(formatVnd(price))} <small>/ trọn khóa</small></div>
@@ -1871,8 +1873,8 @@
 
         if (courseSelect) {
           courseSelect.innerHTML =
-            courses.map(c => `<option value="${escapeHtml(c.ten)}">${escapeHtml(c.ten)} (${escapeHtml(formatVnd(c.hocPhi))})</option>`).join('') +
-            '<option value="Tư vấn lộ trình phù hợp">Khác (Cần tư vấn lộ trình riêng)</option>';
+            '<option value="Tư vấn lộ trình phù hợp">Tư vấn lộ trình phù hợp</option>' +
+            courses.map(c => `<option value="${escapeHtml(c.ten)}">${escapeHtml(c.ten)} (${escapeHtml(formatVnd(c.hocPhi))})</option>`).join('');
         }
 
         // Teachers

@@ -37,8 +37,8 @@
     const [data, groups] = await Promise.all([A.api(`${base}/accounts?${A.query(filters)}`), A.api(`${base}/groups`)]);
     return {
       title:'Tài khoản',
-      html:A.heading('Quản lý tài khoản', 'Cấp tài khoản, quản lý trạng thái và nhóm quyền truy cập.', '<button class="btn p" id="account-add">+ Cấp tài khoản</button>') + `<div class="card"><form class="admin-filter" id="accounts-filter"><label>Tìm kiếm<input type="search" name="q" value="${A.esc(filters.q)}" placeholder="Tên hoặc tên đăng nhập"></label><label>Nhóm quyền<select name="groupId"><option value="">Tất cả nhóm</option>${A.options(groups, 'groupId', 'groupName', filters.groupId)}</select></label><label>Trạng thái<select name="status"><option value="">Tất cả</option>${Object.entries(statuses).map(([key,label]) => `<option value="${key}" ${key === filters.status ? 'selected' : ''}>${label}</option>`).join('')}</select></label><button class="btn">Lọc</button></form>${A.table([
-        { label:'Người dùng', render:row => `<b>${A.esc(row.hoTen)}</b><small>User #${row.userId}</small>` },
+      html:A.heading('Quản lý tài khoản', '', '<button class="btn p sm" id="account-add">+ Cấp tài khoản</button>') + `<div class="card"><form class="admin-filter" id="accounts-filter"><label>Tìm kiếm<input type="search" name="q" value="${A.esc(filters.q)}" placeholder="Tên hoặc tên đăng nhập"></label><label>Nhóm quyền<select name="groupId"><option value="">Tất cả nhóm</option>${groupOptions(groups).map(g => `<option value="${A.esc(g.value)}" ${String(g.value) === String(filters.groupId) ? 'selected' : ''}>${A.esc(g.label)}</option>`).join('')}</select></label><label>Trạng thái<select name="status"><option value="">Tất cả</option>${Object.entries(statuses).map(([key,label]) => `<option value="${key}" ${key === filters.status ? 'selected' : ''}>${label}</option>`).join('')}</select></label><button class="btn sm">Lọc</button></form>${A.table([
+        { label:'Người dùng', render:row => `<b>${A.esc(row.hoTen)}</b>${row.email ? `<br><small>${A.esc(row.email)}</small>` : ''}` },
         { key:'username', label:'Tên đăng nhập' },
         { label:'Nhóm quyền', render:row => A.tag(groupNames[row.groupName] || row.groupName, row.groupName === 'Admin' ? 'i' : '') },
         { label:'Trạng thái', render:row => A.tag(statuses[row.status], row.status === 'active' ? 'ok' : 'w') },
@@ -97,8 +97,7 @@
     if (!A.$('permCards')) return;
     const isAdmin = currentMatrix.group.groupName === 'Admin';
     A.$('permRoleTabs').innerHTML = permissionGroups.map(group => `<button type="button" class="ec-tab ${group.groupId===selectedGroup?'on':''}" ${savingMatrix?'disabled':''} data-act="set-perm-role" data-id="${group.groupId}">${A.esc(groupNames[group.groupName]||group.groupName)}</button>`).join('');
-    A.$('permVersionBadge').textContent = 'Phiên bản: '+currentMatrix.version.slice(0,8)+'…'+currentMatrix.version.slice(-4);
-    A.$('permRoleLabel').innerHTML = 'Đang cấu hình nhóm <b>'+A.esc(groupNames[currentMatrix.group.groupName]||currentMatrix.group.groupName)+'</b>'+(isAdmin?' · <span class="tag i">Nhóm Admin gốc được bảo vệ cố định</span>':'');
+    A.$('permRoleLabel').innerHTML = isAdmin ? '<span class="tag i">Nhóm Quản trị viên được bảo vệ cố định</span>' : '';
     A.$('permCards').innerHTML = `<div class="tw ec-matrix"><table>
       <thead><tr><th>Phân hệ nghiệp vụ</th>${Object.values(actions).map(lbl => `<th class="chk">${A.esc(lbl)}</th>`).join('')}</tr></thead>
       <tbody>${currentMatrix.permissions.map(row => {
@@ -136,7 +135,7 @@
         currentMatrix = await A.api(`${base}/groups/${currentMatrix.group.groupId}/permissions`, 'PUT', {
           version:currentMatrix.version, permissions
         });
-        A.notify('Đã lưu ma trận phân quyền và cập nhật version.');
+        A.notify('Đã lưu phân quyền.');
       } catch (error) {
         if (error.code === 'PERMISSIONS_VERSION_CONFLICT') {
           currentMatrix = await A.api(`${base}/groups/${selectedGroup}/permissions`);

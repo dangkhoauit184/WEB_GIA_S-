@@ -134,12 +134,12 @@
         const score = Number(row.diemPhuHop ?? 0);
         const scoreTone = score >= 85 ? 'ok' : (score >= 70 ? 'i' : 'w');
         const topBadge = idx === 0 && rows.length > 1 ? ` ${Admin.tag('Gợi ý #1', 'purple')}` : '';
-        const reasons = Array.isArray(row.lyDoPhuHop) ? row.lyDoPhuHop.slice(0, 3) : [];
-        const workloadText = typeof row.soCaSapToi === 'number' ? `${row.soCaSapToi} ca trong 14 ngày tới` : '';
+        const reasons = Array.isArray(row.lyDoPhuHop) ? row.lyDoPhuHop.slice(0, 2) : [];
+        const workloadText = typeof row.soCaSapToi === 'number' ? `${row.soCaSapToi} ca/14 ngày` : '';
         return `<tr>
         <td><b>${Admin.esc(row.hoTen)}</b>${topBadge}<br><small>${Admin.esc(row.donViCongTac || 'Người dạy')} · ${row.kinhNghiemNam} năm KN</small></td>
-        <td>${Admin.esc(row.khuVucs.map(region => region.tenKhuVuc).join(', ') || 'Chưa khai báo')}${row.gioiThieu ? `<br><small class="clamp-2">${Admin.esc(row.gioiThieu)}</small>` : ''}</td>
-        <td><div class="row" style="gap:4px;flex-wrap:wrap;margin-bottom:4px">${Admin.tag(`${score}/100 · ${row.nhanPhuHop || 'Khớp lịch'}`, scoreTone)}</div><small>${Admin.esc(reasons.join(' · ') || schedule(request.lichYeuCau))}</small>${workloadText ? `<br><small style="color:var(--g500)">${Admin.esc(workloadText)} · ${Admin.esc(schedule(request.lichYeuCau))}</small>` : ''}</td>
+        <td>${Admin.esc(row.khuVucs.map(region => region.tenKhuVuc).join(', ') || '—')}${row.gioiThieu ? `<br><small class="clamp-1">${Admin.esc(row.gioiThieu)}</small>` : ''}</td>
+        <td>${Admin.tag(`${score}/100 · ${row.nhanPhuHop || 'Khớp lịch'}`, scoreTone)}<br><small>${Admin.esc([...reasons, workloadText].filter(Boolean).join(' · ') || schedule(request.lichYeuCau))}</small></td>
         <td class="act-col">${can('add') ? Admin.button('Đề xuất', 'propose', row.id, 'p') : 'Chỉ xem'}</td></tr>`;
       }).join('') || '<tr><td colspan="4" class="admin-empty">Chưa có người dạy khớp đầy đủ chuyên môn, khu vực và lịch yêu cầu.</td></tr>';
       body.querySelectorAll('[data-action="propose"]').forEach(button => button.addEventListener('click', () => propose(Number(button.dataset.id))));
@@ -233,22 +233,30 @@
       const lookups = await Admin.api(`${base}/lookups`);
       const value = key => Admin.esc(request?.[key] ?? '');
       const select = (name, label, rows, required = false) => `<label>${label}<select name="${name}" ${required ? 'required' : ''}><option value="">Chọn ${label.toLowerCase()}</option>${Admin.options(rows, 'id', 'ten', request?.[name])}</select></label>`;
+      const hasExtra = Boolean(request && (request.diaChiHoc || request.nganSachMin != null || request.nganSachMax != null || request.mucTieu || request.ghiChu));
       Admin.dialog(request ? `Cập nhật ${request.maYc}` : 'Tiếp nhận yêu cầu học mới', `<form id="admissions-request-form"><div class="dialog-body admissions-form">
         <div class="admissions-student-search"><label>Tìm hồ sơ học viên<input id="admissions-student-query" placeholder="Nhập tên hoặc mã học viên"></label><button type="button" class="btn" id="admissions-find-student">Tìm hồ sơ</button></div>
-        <label>Học viên đã có hồ sơ<select name="hocVienId" id="admissions-student-select"></select><small>Khách tư vấn có thể để trống và nhập thông tin liên hệ. Liên kết học viên trước khi gửi đề xuất.</small></label>
+        <label>Học viên đã có hồ sơ<select name="hocVienId" id="admissions-student-select"></select><small>Khách tư vấn có thể để trống; cần liên kết học viên trước khi gửi đề xuất.</small></label>
         <div class="admissions-fields"><label>Người liên hệ<input name="hoTenLienHe" maxlength="150" value="${value('hoTenLienHe')}"></label><label>Số điện thoại<input name="sdtLienHe" maxlength="20" value="${value('sdtLienHe')}"></label></div>
         <label>Email liên hệ<input name="emailLienHe" type="email" maxlength="150" value="${value('emailLienHe')}"></label>
         <div class="admissions-fields">${select('monHocId', 'Môn học', lookups.subjects, true)}${select('capLopId', 'Cấp lớp', lookups.grades, true)}
         ${select('khuVucId', 'Khu vực', lookups.regions)}${select('coSoMongMuonId', 'Cơ sở mong muốn', lookups.campuses)}</div>
         <div class="admissions-fields"><label>Loại lớp<select name="loaiLopMongMuon">${[['kem_1_1', 'Kèm 1:1'], ['kem_1_2', 'Kèm 1:2'], ['nhom', 'Lớp nhóm']].map(([id, ten]) => `<option value="${id}" ${request?.loaiLopMongMuon === id ? 'selected' : ''}>${ten}</option>`).join('')}</select></label>
         <label>Hình thức<select name="hinhThuc">${[['offline', 'Trực tiếp'], ['online', 'Trực tuyến'], ['ca_hai', 'Cả hai']].map(([id, ten]) => `<option value="${id}" ${request?.hinhThuc === id ? 'selected' : ''}>${ten}</option>`).join('')}</select></label></div>
-        <label>Địa chỉ học<input name="diaChiHoc" maxlength="255" value="${value('diaChiHoc')}"></label>
-        <div class="admissions-fields"><label>Ngân sách từ (đ)<input name="nganSachMin" type="number" min="0" max="999999999999" step="1" value="${value('nganSachMin')}"></label><label>Ngân sách đến (đ)<input name="nganSachMax" type="number" min="0" max="999999999999" step="1" value="${value('nganSachMax')}"></label></div>
-        <label>Đơn vị ngân sách<select name="donViNganSach">${[['theo_khoa', 'Trọn khóa'], ['theo_buoi', 'Mỗi buổi để tư vấn'], ['theo_gio', 'Mỗi giờ để tư vấn']].map(([id, ten]) => `<option value="${id}" ${request?.donViNganSach === id ? 'selected' : ''}>${ten}</option>`).join('')}</select></label>
         <fieldset><legend>Khung giờ yêu cầu</legend><div id="admissions-slots"></div><button type="button" class="btn sm" id="admissions-add-slot">+ Thêm khung giờ</button></fieldset>
-        <label>Mục tiêu học tập<textarea name="mucTieu" maxlength="5000" rows="3">${value('mucTieu')}</textarea></label>
-        <label>Ghi chú<textarea name="ghiChu" maxlength="5000" rows="3">${value('ghiChu')}</textarea></label>
-        <label>Nguồn tiếp nhận<select name="nguon">${[['truc_tiep', 'Trực tiếp'], ['dien_thoai', 'Điện thoại'], ['website', 'Website'], ['gioi_thieu', 'Giới thiệu']].map(([id, ten]) => `<option value="${id}" ${request?.nguon === id ? 'selected' : ''}>${ten}</option>`).join('')}</select></label>
+        <details ${hasExtra ? 'open' : ''} style="border:1px solid var(--g200);border-radius:var(--rs);padding:8px 12px;background:var(--g50)">
+          <summary style="cursor:pointer;font-size:12.5px;font-weight:600;color:var(--g700)">Thông tin bổ sung (ngân sách, địa chỉ, mục tiêu, ghi chú)</summary>
+          <div style="display:grid;gap:10px;margin-top:10px">
+            <label>Địa chỉ học<input name="diaChiHoc" maxlength="255" value="${value('diaChiHoc')}"></label>
+            <div class="admissions-fields"><label>Ngân sách từ (đ)<input name="nganSachMin" type="number" min="0" max="999999999999" step="1" value="${value('nganSachMin')}"></label><label>Ngân sách đến (đ)<input name="nganSachMax" type="number" min="0" max="999999999999" step="1" value="${value('nganSachMax')}"></label></div>
+            <div class="admissions-fields">
+              <label>Đơn vị ngân sách<select name="donViNganSach">${[['theo_khoa', 'Trọn khóa'], ['theo_buoi', 'Mỗi buổi'], ['theo_gio', 'Mỗi giờ']].map(([id, ten]) => `<option value="${id}" ${request?.donViNganSach === id ? 'selected' : ''}>${ten}</option>`).join('')}</select></label>
+              <label>Nguồn tiếp nhận<select name="nguon">${[['truc_tiep', 'Trực tiếp'], ['dien_thoai', 'Điện thoại'], ['website', 'Website'], ['gioi_thieu', 'Giới thiệu']].map(([id, ten]) => `<option value="${id}" ${request?.nguon === id ? 'selected' : ''}>${ten}</option>`).join('')}</select></label>
+            </div>
+            <label>Mục tiêu học tập<textarea name="mucTieu" maxlength="5000" rows="2">${value('mucTieu')}</textarea></label>
+            <label>Ghi chú<textarea name="ghiChu" maxlength="5000" rows="2">${value('ghiChu')}</textarea></label>
+          </div>
+        </details>
         <p id="dialog-error" class="form-error" role="alert"></p></div><div class="dialog-foot"><button type="button" class="btn" id="admissions-cancel">Hủy</button><button class="btn p" id="admissions-save">${request ? 'Lưu nhu cầu' : 'Tiếp nhận yêu cầu'}</button></div></form>`);
       const form = Admin.$('admissions-request-form');
       let students = lookups.students;

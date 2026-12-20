@@ -625,7 +625,7 @@ pwsh -File backend/scripts/test.ps1
 
 Structure chỉ đọc source/hash. Composer test chạy PHP core không ghi DB. Test.ps1 tạo container/network/DB dùng một lần, chạy PHP/API, 6 suite SQL, kiểm tra nâng cấp 003/004 → 008 và backup/restore, rồi dọn tài nguyên của chính lượt test. Không cấu hình test với DB làm việc.
 
-**Kiểm tra trình duyệt.** Trên DB demo cô lập, đăng nhập lần lượt sáu vai trò. Mở các mục menu ở 1440 × 900 và kiểm tra lại bố cục ở 375 × 812. Ghi riêng lỗi JavaScript, HTTP và tràn ngang. Thử check-in sớm, đúng giờ và muộn, chuyển điểm danh vắng rồi có mặt, chuyển ca về nhà và mở hộp thoại duyệt lịch. Xem [kết quả gần nhất](thong-tin-do-an.md#tien-do).
+**Kiểm tra trình duyệt.** Trên DB demo cô lập, đăng nhập lần lượt sáu vai trò (Admin, Giáo vụ, Giáo viên, Gia sư, Trợ giảng, Phụ huynh). Mở các mục menu ở 1440 × 900 và kiểm tra lại bố cục + ngăn kéo menu ở 375 × 812. Ghi riêng lỗi JavaScript, HTTP và tràn ngang. Thử nhảy tuần từ `+N ca nữa` ở Lịch tháng, 3 tab Danh mục/Cấu hình/Hàng đợi Email, biểu đồ và phiếu in Phụ huynh thang 1–5, sub-tab Ứng tuyển, lưới Lịch rảnh tuần cố định và check-in/out. Xem [kết quả gần nhất](thong-tin-do-an.md#tien-do).
 
 Các suite SQL: integrity11, regressions8, attributes20, workflows12, business_rules27, operations_ready20, tổng98 tình huống. Demo có 8 users, tài khoản bị khóa, chỉ seed trên DB tên kết thúc `_test`. Suite có COMMIT nên không chạy vào dữ liệu thật. Integration PHP còn yêu cầu TEST_WITH_DB=1. Muốn thử SQL riêng phải tạo DB `_test` rỗng, init → seed-demo → test → check với một file env thử riêng.
 

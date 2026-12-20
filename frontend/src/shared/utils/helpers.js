@@ -39,7 +39,7 @@ window.AccountUI = (() => {
     dialog.innerHTML = `<header><h2 id="account-title">${esc(title)}</h2><button class="btn sm" type="button" data-account-close aria-label="Đóng">✕</button></header><div class="account-body">${body}</div>`;
     if (!dialog.open) dialog.showModal();
   }
-  const row = (label, value) => `<div class="account-row"><dt>${esc(label)}</dt><dd>${esc(value ?? "Chưa cập nhật") || "Chưa cập nhật"}</dd></div>`;
+  const row = (label, value) => `<div class="account-row"><dt>${esc(label)}</dt><dd>${esc(value ?? "—") || "—"}</dd></div>`;
   const date = value => value ? value.slice(0,10).split("-").reverse().join("/") : null;
   const status = value => ({dang_lam:"Đang làm",nghi_viec:"Đã nghỉ việc",hoat_dong:"Đang hoạt động",tam_nghi:"Tạm nghỉ",ngung_hop_tac:"Ngừng hợp tác"})[value] || value;
   async function view() {
@@ -55,7 +55,7 @@ window.AccountUI = (() => {
       }
       if (p.role === "PHU_HUYNH") extra = `<h3>Thông tin phụ huynh</h3><dl>${row("Nghề nghiệp",p.ngheNghiep)}</dl><h3>Học sinh đang theo dõi</h3>${p.children.length ? `<ul>${p.children.map(c=>`<li>${esc(c.hoTen)} · ${esc(c.maHv)}</li>`).join("")}</ul>` : '<p>Chưa có học sinh liên kết.</p>'}`;
       const roleContent = profileView ? await profileView() : "";
-      open("Hồ sơ cá nhân", `<div class="account-identity"><b>${esc(p.hoTen)}</b><span>${esc(labels[p.role])}</span></div><dl>${row("Tên đăng nhập",p.username)}${row("Email",p.email)}${row("Số điện thoại",p.sdt)}${row("Ngày sinh",date(p.ngaySinh))}${row("Địa chỉ",p.diaChi)}</dl>${extra}<footer><button class="btn" type="button" data-account-action="password">Đổi mật khẩu</button><button class="btn p" type="button" data-account-action="edit">Chỉnh sửa hồ sơ</button></footer>${roleContent}`);
+      open("Hồ sơ cá nhân", `<div class="account-identity"><b>${esc(p.hoTen)}</b><span>${esc(labels[p.role])}</span></div><dl>${row("Tên đăng nhập",p.username)}${row("Email",p.email)}${row("Số điện thoại",p.sdt)}${row("Ngày sinh",date(p.ngaySinh))}${row("Địa chỉ",p.diaChi)}</dl>${extra}${roleContent}<footer><button class="btn" type="button" data-account-action="password">Đổi mật khẩu</button><button class="btn p" type="button" data-account-action="edit">Sửa hồ sơ</button></footer>`);
       dialog.classList.toggle("account-dialog-wide",Boolean(roleContent));
     } catch (error) { open("Hồ sơ cá nhân", `<p class="account-error" role="alert">${esc(error.message)}</p>`); }
   }
@@ -115,10 +115,10 @@ window.AccountUI = (() => {
         const saved = await api("/auth/me/profile","put",body);
         const me = await api("/auth/me");
         AccessService.setSession(null,me.user);
-        document.querySelectorAll("#currentUserName,#accountMenuName,#udName,#admin-name,#teacher-name,#tutor-name,#assistant-name,#accountName").forEach(el=>{ el.textContent = saved.hoTen; });
+        document.querySelectorAll("#currentUserName,#accountMenuName,#udName,#admin-name,#teacher-name,#tutor-name,#assistant-name,#teacher-ud-name,#tutor-ud-name,#assistant-ud-name,#accountName").forEach(el=>{ el.textContent = saved.hoTen; });
         document.querySelectorAll("#parentAvatar,#admin-avatar,#teacher-avatar,#tutor-avatar,#assistant-avatar,#account-avatar").forEach(el=>{ el.textContent = initial(saved.hoTen); });
         window.dispatchEvent(new CustomEvent("account-profile-updated"));
-        open("Đã cập nhật hồ sơ", `<p role="status">Thông tin cá nhân đã được lưu.</p><footer><button class="btn p" type="button" data-account-action="view">Xem hồ sơ</button></footer>`);
+        view();
       }, body => {
         const issues = {};
         if (!body.hoTen.trim()) issues.hoTen = "Vui lòng nhập họ và tên.";
@@ -131,7 +131,7 @@ window.AccountUI = (() => {
   }
   function formEmail(value) { const input = document.createElement("input"); input.type = "email"; input.value = value; return input.checkValidity(); }
   function password() {
-    open("Đổi mật khẩu", `<p class="account-muted">Sau khi đổi mật khẩu, bạn cần đăng nhập lại. Các phiên đăng nhập cũ sẽ hết hiệu lực.</p><form novalidate>${field("Mật khẩu hiện tại *","currentPassword","","password",'required autocomplete="current-password"')}${field("Mật khẩu mới *","newPassword","","password",'required autocomplete="new-password"')}${field("Xác nhận mật khẩu mới *","confirmPassword","","password",'required autocomplete="new-password"')}<p class="account-muted">Mật khẩu mới từ 6 đến 72 byte. Ký tự tiếng Việt có thể chiếm nhiều byte.</p>${foot("Đổi mật khẩu")}</form>`);
+    open("Đổi mật khẩu", `<p class="account-muted">Sau khi đổi mật khẩu, các phiên đăng nhập khác sẽ tự đăng xuất.</p><form novalidate>${field("Mật khẩu hiện tại *","currentPassword","","password",'required autocomplete="current-password"')}${field("Mật khẩu mới *","newPassword","","password",'required autocomplete="new-password"')}${field("Xác nhận mật khẩu mới *","confirmPassword","","password",'required autocomplete="new-password"')}<p class="account-muted">Từ 6–72 ký tự (hạn chế quá nhiều ký tự có dấu).</p>${foot("Đổi mật khẩu")}</form>`);
     wireForm(async body => {
       await api("/auth/change-password","put",body);
       AccessService.clearSession();
@@ -140,7 +140,7 @@ window.AccountUI = (() => {
       const issues = {};
       if (!body.currentPassword) issues.currentPassword = "Vui lòng nhập mật khẩu hiện tại.";
       const bytes = new TextEncoder().encode(body.newPassword).length;
-      if (bytes < 6 || bytes > 72 || body.newPassword.includes("\0")) issues.newPassword = "Mật khẩu mới cần từ 6 đến 72 byte, không chứa ký tự rỗng.";
+      if (bytes < 6 || bytes > 72 || body.newPassword.includes("\0")) issues.newPassword = "Mật khẩu mới phải từ 6–72 ký tự hợp lệ.";
       if (!body.confirmPassword || body.confirmPassword !== body.newPassword) issues.confirmPassword = "Xác nhận mật khẩu mới chưa khớp.";
       return issues;
     });
@@ -809,7 +809,7 @@ window.ECCalendarExport = (() => {
         "BEGIN:VALARM",
         "TRIGGER:-PT30M",
         "ACTION:DISPLAY",
-        `DESCRIPTION:${escText("Nhắc lịch sau 30 phút: " + (ev.summary || "Buổi học"))}`,
+        `DESCRIPTION:${escText("Sắp bắt đầu sau 30 phút: " + (ev.summary || "Buổi học"))}`,
         "END:VALARM",
         "END:VEVENT",
       );

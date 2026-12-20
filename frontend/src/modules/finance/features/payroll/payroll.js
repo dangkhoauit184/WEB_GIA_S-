@@ -19,7 +19,7 @@
     const body = Admin.$('adminPayrollBody');
     if (!body) return;
     body.innerHTML = list.map(row => `<tr>
-      <td><b>${esc(row.hoTen)}</b><br><small>${Admin.tag(roleLabel(row.phanLoai), 'i')} <span class="code-short">${row.id ? 'BC-' + row.id : 'Chưa chốt'}</span></small></td>
+      <td><b>${esc(row.hoTen)}</b><br><small>${Admin.tag(roleLabel(row.phanLoai), 'i')}${row.id ? ` <span class="code-short">BC-${row.id}</span>` : ''}</small></td>
       <td><b class="mono" style="white-space:nowrap">${money(row.donGiaGioChuan)}/h</b></td>
       <td><b>${Number((Number(row.tongPhut || 0) / 60).toFixed(2))} giờ</b><br><small>${row.soBuoi} buổi${row.soLanTre ? ` · ${row.soLanTre} trễ` : ''}</small></td>
       <td><b style="color:var(--ok);white-space:nowrap">${money(row.thucNhan)}</b></td>
@@ -42,8 +42,7 @@
       <td><b class="mono">${money(row.donGiaGio)}/giờ</b></td>
       <td class="mono">${esc(Admin.date(row.hieuLucTu))}</td>
       <td>${esc(row.tenAdmin)}</td>
-      <td>Cập nhật đơn giá giờ</td>
-    </tr>`).join('') || empty(5);
+    </tr>`).join('') || empty(4);
   }
 
   function switchPrTab(tab) {
@@ -102,17 +101,21 @@
     const hours = Number((mins / 60).toFixed(2));
     const code = row?.id ? `BC-${row.id}` : `NS-${userId}`;
     const summary = row
-      ? `${row.hoTen} (${roleLabel(row.phanLoai)} · ${code}) · Kỳ công tháng ${Admin.date(Admin.period)} · ${row.soBuoi || 0} buổi (${mins} phút / ${hours} giờ) · Thực nhận dự kiến: ${money(row.thucNhan)}.`
+      ? `${row.hoTen} (${roleLabel(row.phanLoai)} · ${code}) · Tháng ${Admin.date(Admin.period)} · ${row.soBuoi || 0} buổi (${hours} giờ) · Thực nhận: ${money(row.thucNhan)}.`
       : `Nhân sự #${userId} · Tháng ${Admin.date(Admin.period)}`;
-    confirmation('Admin chốt công cá nhân', summary, async () => {
+    confirmation('Chốt công tháng', summary, async () => {
       await Admin.api('/api/finance/payroll/close', 'POST', { userId, month: Admin.period });
       toast(`Đã chốt công tháng ${Admin.date(Admin.period)} cho ${row?.hoTen || 'nhân sự'}.`, 'ok'); Admin.render();
     });
   };
   window.staffClosePayrollMonth = () => {
     const candidates = payroll.filter(row => row.trangThai === 'mo');
+    if (!candidates.length) {
+      toast('Không có bảng công tạm tính nào để chốt trong tháng này.', 'info');
+      return;
+    }
     const totalPay = candidates.reduce((a, r) => a + Number(r.thucNhan || 0), 0);
-    confirmation('Admin chốt toàn bộ bảng công tháng', `Tháng ${Admin.date(Admin.period)} · Chốt đồng loạt ${candidates.length} bảng công đang mở (tổng dự kiến ${money(totalPay)}).`, async () => {
+    confirmation('Chốt toàn bộ bảng công tháng', `Tháng ${Admin.date(Admin.period)} · ${candidates.length} bảng công tạm tính (tổng dự kiến ${money(totalPay)}).`, async () => {
       const errors = []; let count = 0;
       for (const row of candidates) {
         try { await Admin.api('/api/finance/payroll/close', 'POST', { userId: row.userId, month: Admin.period }); count++; }
