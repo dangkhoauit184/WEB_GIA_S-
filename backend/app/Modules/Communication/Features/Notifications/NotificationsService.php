@@ -23,6 +23,50 @@ final class NotificationsService
         return EmailWorkerService::stats();
     }
 
+    public static function emailQueue(): array
+    {
+        \App\Modules\Administration\Features\Permissions\PermissionsFilter::administer();
+        return EmailWorkerService::queueOverview();
+    }
+
+    public static function runEmailQueue(array $body): array
+    {
+        $actor = \App\Modules\Administration\Features\Permissions\PermissionsFilter::administer();
+        $allowed = ['limit', 'skipReminders', 'dryRun'];
+        if (array_diff(array_keys($body), $allowed)) {
+            \App\Shared\Input::fail('fields');
+        }
+        $data = \App\Shared\Input::validate($body, [
+            'limit' => ['integer', false],
+            'skipReminders' => ['bool', false],
+            'dryRun' => ['bool', false],
+        ], false);
+        $limit = max(1, min(30, (int)($data['limit'] ?? 15)));
+        $skipReminders = (bool)($data['skipReminders'] ?? false);
+        $dryRun = (bool)($data['dryRun'] ?? false);
+
+        $run = EmailWorkerService::processBatch([
+            'limit' => $limit,
+            'skipReminders' => $skipReminders,
+            'dryRun' => $dryRun,
+            'failFastOnConnectError' => true,
+        ]);
+        \App\Shared\Store::recordAudit((int)$actor['userId'], 'sua', 'thong_bao', null, null, [
+            'thao_tac' => 'chay_email_worker_ui',
+            'dryRun' => $dryRun,
+            'claimed' => $run['claimed'] ?? 0,
+            'sent' => $run['sent'] ?? 0,
+            'retried' => $run['retried'] ?? 0,
+            'permanentFailed' => $run['permanentFailed'] ?? 0,
+            'enqueuedReminders' => $run['reminders']['enqueuedTotal'] ?? 0,
+        ]);
+
+        return [
+            'run' => $run,
+            'queue' => EmailWorkerService::queueOverview(),
+        ];
+    }
+
     public static function markRead(int $id): array
     {
         $user = Access::user();

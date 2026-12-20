@@ -697,7 +697,7 @@ window.TeachingPortal = (() => {
           <div><button type="button" class="cal-range-btn" data-action="calendar-pick-month" title="Chọn nhanh tháng / năm">${CAL_ICON_SVG}<span>${escape(range)}</span><span style="font-size:10px;color:var(--g400)">▾</span></button></div>
           <div class="seg"><button type="button" class="${view === "week" ? "on" : ""}" data-action="calendar-mode" data-id="week">Lịch Tuần</button><button type="button" class="${view === "month" ? "on" : ""}" data-action="calendar-mode" data-id="month">Lịch Tháng</button><button type="button" class="${view === "list" ? "on" : ""}" data-action="calendar-mode" data-id="list">Danh sách</button></div>
         </div>
-        <div class="cal-filter-bar">${select("Lớp học", "class-filter", { "": "Tất cả lớp", ...Object.fromEntries(state.workspace.classes.map((item) => [item.id, item.maLop])) }, state.classFilter)}${button("Đặt lại lọc", "calendar-reset")} ${button("Tải lại lịch", "reload")}</div>
+        <div class="cal-filter-bar">${select("Lớp học", "class-filter", { "": "Tất cả lớp", ...Object.fromEntries(state.workspace.classes.map((item) => [item.id, item.maLop])) }, state.classFilter)}${button("Đặt lại lọc", "calendar-reset")} ${button("Tải lại lịch", "reload")} ${button("Xuất lịch (.ics)", "export-ics")}</div>
         <div class="tp-calendar-scroll">${view === "list" ? table(["Lớp", "Ngày · Giờ", "Địa điểm", "Trạng thái", "Thao tác"], sessionRows(sessions.filter((session) => session.ngay.startsWith(selected.slice(0, 7))))) : view === "month" ? `<div class="tp-month-view"><div class="cal-month-head">${headings.map((label) => `<div class="cal-month-head-cell">${label}</div>`).join("")}</div><div class="cal-month-grid">${cells}</div></div>` : `<div class="cal-week-grid">${cells}</div>`}</div>
       </div>`
       );
@@ -1685,6 +1685,48 @@ window.TeachingPortal = (() => {
         case "calendar-reset":
           state.classFilter = "";
           return render();
+        case "export-ics": {
+          const list = (state.workspace?.sessions || []).filter(
+            (session) =>
+              (!state.classFilter || String(session.lopId) === state.classFilter) &&
+              !["huy", "doi"].includes(session.trangThai),
+          );
+          const events = list
+            .map((session) => ({
+              uid: `ec-${p}-${session.id}-${session.ngay}@educenter.erp`,
+              date: session.ngay,
+              startTime: time(session.gioBatDau),
+              endTime: time(session.gioKetThuc),
+              summary: `${session.loai === "bu" ? "[Học bù] " : ""}${session.maLop} · ${session.tenMon}`,
+              location: `${formatPlace(session, "EduCenter")}${session.phongHoc ? " · " + session.phongHoc : ""}`,
+              description: [
+                `Lớp: ${session.tenLop}`,
+                `Vai trò: ${text.roleName}`,
+                session.chuDeBaiHoc ? `Chủ đề: ${session.chuDeBaiHoc}` : "",
+                session.linkHoc ? `Link trực tuyến: ${session.linkHoc}` : "",
+              ]
+                .filter(Boolean)
+                .join("\n"),
+            }))
+            .filter((ev) => ev.date && ev.startTime && ev.endTime);
+          if (!events.length) {
+            toast("Chưa có ca dạy/hỗ trợ hiệu lực để xuất lịch (.ics).");
+            return;
+          }
+          const res = window.ECCalendarExport?.download(
+            `lich-${p}-${today()}.ics`,
+            events,
+            `Lịch ${text.roleName} · EduCenter`,
+          );
+          if (res?.ok) {
+            toast(
+              `Đã xuất ${res.count} ca ra tệp ${res.filename}. Mở bằng Google Calendar / Apple Calendar để đồng bộ.`,
+            );
+          } else {
+            toast("Không thể tạo tệp lịch (.ics).");
+          }
+          return;
+        }
         case "calendar-today":
           state.calendarDate = today();
           return render();

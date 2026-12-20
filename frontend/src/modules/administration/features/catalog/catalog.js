@@ -285,6 +285,148 @@
   let formType = 'subjects';
   let editingItem = null; // { key, id }
   let searchQuery = '';
+  let emailQueueData = null;
+  let emailQueueError = '';
+  let lastEmailRun = null;
+
+  const emailTypeLabels = {
+    phan_cong: 'Phân công ca',
+    go_phan_cong: 'Gỡ phân công',
+    lop_moi: 'Lớp mới',
+    doi_lich: 'Đổi lịch học',
+    nhac_checkin: 'Nhắc lịch / Check-in',
+    don_nghi: 'Đơn xin nghỉ',
+    duyet_don: 'Duyệt đơn từ',
+    nhan_xet: 'Nhận xét học tập',
+    hoa_don: 'Hóa đơn / Học phí',
+    chot_cong: 'Chốt công',
+    de_xuat: 'Đề xuất ghép lớp',
+    he_thong: 'Hệ thống',
+  };
+  const emailStatusTag = row => {
+    if (row.trangThaiEmail === 'da_gui') return Admin.tag('Đã gửi', 'ok');
+    if (row.trangThaiEmail === 'chua_gui') return Admin.tag('Chờ gửi', 'i');
+    if (Number(row.soLanThuEmail || 0) >= 5 || !row.thuTiepLuc) return Admin.tag('Thất bại', 'r');
+    return Admin.tag('Chờ thử lại', 'w');
+  };
+
+  async function loadEmailQueue() {
+    emailQueueError = '';
+    try {
+      emailQueueData = await Admin.api('/api/communication/notifications/email-queue');
+    } catch (error) {
+      if (Admin.isAbortError(error)) return;
+      emailQueueError = error.message || 'Không tải được hàng đợi Email.';
+    }
+    renderEmailQueueSection();
+  }
+
+  function renderEmailQueueSection() {
+    const box = Admin.$('adminEmailQueueBody');
+    if (!box) return;
+    if (emailQueueError) {
+      box.innerHTML = `<div class="ec-info-box warn">${Admin.esc(emailQueueError)}</div>`;
+      return;
+    }
+    if (!emailQueueData) {
+      box.innerHTML = `<div class="admin-empty" style="padding:18px">Đang tải hàng đợi Email…</div>`;
+      return;
+    }
+    const s = emailQueueData.summary || { pending: 0, sent: 0, retrying: 0, failedPermanent: 0 };
+    const smtp = emailQueueData.smtp || {};
+    const items = Array.isArray(emailQueueData.items) ? emailQueueData.items : [];
+    const smtpBanner = smtp.configured
+      ? `<div class="ec-info-box pri" style="margin-bottom:12px">SMTP đang cấu hình: <b>${Admin.esc(smtp.host)}:${Admin.esc(smtp.port || 587)}</b> (${Admin.esc(smtp.protocol || 'smtp')}) · Người gửi: <b>${Admin.esc(smtp.fromEmail || '—')}</b> · Nhắc lịch tự động trước <b>${Admin.esc(smtp.reminderHours || 12)} giờ</b>.</div>`
+      : `<div class="ec-info-box warn" style="margin-bottom:12px">Chưa cấu hình <b>SMTPHost</b> trên môi trường hiện tại. Hệ thống vẫn ghi nhận thông báo chờ gửi và sẽ gửi ngay khi gắn SMTP (Mailpit local hoặc Gmail SMTP).</div>`;
+    const runHtml = lastEmailRun
+      ? `<div class="ec-info-box ${(lastEmailRun.warning || Number(lastEmailRun.permanentFailed || 0) > 0) ? 'warn' : 'pri'}" id="emailQueueRunBanner" style="margin-bottom:12px">
+          <b>Kết quả lần chạy gần nhất:</b> Quét nhắc lịch <b>+${Number(lastEmailRun.reminders?.enqueuedTotal || 0)}</b> · Nhận xử lý <b>${Number(lastEmailRun.claimed || 0)}</b> · Gửi thành công <b>${Number(lastEmailRun.sent || 0)}</b> · Thử lại <b>${Number(lastEmailRun.retried || 0)}</b> · Lỗi vĩnh viễn <b>${Number(lastEmailRun.permanentFailed || 0)}</b> <small>(${Number(lastEmailRun.durationMs || 0)} ms)</small>
+          ${lastEmailRun.warning ? `<div style="margin-top:4px">${Admin.esc(lastEmailRun.warning)}</div>` : ''}
+        </div>`
+      : '';
+    box.innerHTML = `
+      ${smtpBanner}
+      ${runHtml}
+      <div class="ec-kpis" style="margin-bottom:12px">
+        ${kpi('Chờ gửi', String(s.pending), 'Sẵn sàng xử lý ở lượt chạy tới', s.pending ? 'i' : 'g')}
+        ${kpi('Đã gửi thành công', String(s.sent), 'Email đã phát qua SMTP', 'g')}
+        ${kpi('Đang chờ thử lại', String(s.retrying), 'Tự động backoff theo chu kỳ', s.retrying ? 'w' : '')}
+        ${kpi('Thất bại vĩnh viễn', String(s.failedPermanent), 'Hết lượt thử hoặc thiếu email', s.failedPermanent ? 'r' : '')}
+      </div>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>ID · Loại</th>
+              <th>Người nhận · Email</th>
+              <th>Tiêu đề</th>
+              <th>Trạng thái · Lần thử</th>
+              <th>Thời gian / Ghi chú</th>
+              <th class="act-col">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${items.length ? items.map(row => `
+              <tr>
+                <td><b class="code-short">#${row.id}</b><br><small>${Admin.esc(emailTypeLabels[row.loai] || row.loai)}</small></td>
+                <td><b>${Admin.esc(row.nguoiNhan || '—')}</b><br><small class="mono">${Admin.esc(row.emailNhan || 'Chưa có email')}</small></td>
+                <td><span class="clamp-2" title="${Admin.esc(row.tieuDe)}"><b>${Admin.esc(row.tieuDe)}</b></span><br><small class="clamp-2" style="color:var(--g500)">${Admin.esc(row.noiDung || '')}</small></td>
+                <td>${emailStatusTag(row)}<br><small>Lần thử: ${Number(row.soLanThuEmail || 0)}</small></td>
+                <td style="font-size:12px">
+                  ${row.guiLuc ? `Gửi: ${Admin.esc(Admin.date(row.guiLuc))}` : `Tạo: ${Admin.esc(Admin.date(row.createdAt))}`}
+                  ${row.loiEmail ? `<br><small style="color:var(--err)">${Admin.esc(row.loiEmail)}</small>` : ''}
+                </td>
+                <td class="act-col"><button type="button" class="btn sm" data-act="preview-email-item" data-id="${row.id}">Xem</button></td>
+              </tr>
+            `).join('') : empty(6, 'Chưa có thông báo nào được đánh dấu gửi Email trong hàng đợi.')}
+          </tbody>
+        </table>
+      </div>`;
+  }
+
+  window.runAdminEmailQueue = async function(btn) {
+    await Admin.busy(btn, async () => {
+      const res = await Admin.api('/api/communication/notifications/email-queue/run', 'POST', { limit: 15, skipReminders: false });
+      lastEmailRun = res?.run || null;
+      if (res?.queue) emailQueueData = res.queue;
+      renderEmailQueueSection();
+      const sent = Number(lastEmailRun?.sent || 0);
+      const claimed = Number(lastEmailRun?.claimed || 0);
+      const added = Number(lastEmailRun?.reminders?.enqueuedTotal || 0);
+      toast(
+        lastEmailRun?.warning
+          ? lastEmailRun.warning
+          : sent > 0
+            ? `Đã gửi thành công ${sent}/${claimed} email${added ? ` (+${added} nhắc lịch mới)` : ''}.`
+            : claimed > 0
+              ? `Đã xử lý ${claimed} email (chưa có email gửi thành công — kiểm tra trạng thái lỗi).`
+              : `Hàng đợi đang trống${added ? ` (đã nạp thêm ${added} nhắc lịch)` : ''}.`,
+        lastEmailRun?.warning ? 'err' : (sent > 0 || claimed === 0 ? 'ok' : 'info')
+      );
+    });
+  };
+
+  window.previewEmailQueueItem = function(id) {
+    const item = (emailQueueData?.items || []).find(row => Number(row.id) === Number(id));
+    if (!item) return;
+    Admin.dialog(`Email thông báo #${item.id}`, `
+      <div class="dialog-body">
+        <div class="ec-inv-meta" style="margin-top:0">
+          <div><span>Người nhận</span><b>${Admin.esc(item.nguoiNhan || '—')}</b></div>
+          <div><span>Địa chỉ Email</span><b class="mono">${Admin.esc(item.emailNhan || 'Chưa có email')}</b></div>
+          <div><span>Phân loại</span><b>${Admin.esc(emailTypeLabels[item.loai] || item.loai)}</b></div>
+          <div><span>Trạng thái</span>${emailStatusTag(item)} <small>(Lần thử: ${Number(item.soLanThuEmail || 0)})</small></div>
+        </div>
+        <label>Tiêu đề Email<input type="text" value="${Admin.esc(item.tieuDe)}" readonly></label>
+        <label>Nội dung thông báo<textarea rows="5" readonly>${Admin.esc(item.noiDung || '')}</textarea></label>
+        ${item.loiEmail ? `<p class="form-error" role="alert">Lỗi gần nhất: ${Admin.esc(item.loiEmail)}</p>` : ''}
+        <small style="color:var(--g500)">Tạo lúc: ${Admin.esc(Admin.date(item.createdAt))}${item.guiLuc ? ` · Gửi thành công: ${Admin.esc(Admin.date(item.guiLuc))}` : ''}</small>
+      </div>
+      <div class="dialog-foot">
+        <button type="button" class="btn sm p" data-close-dialog="1">Đóng</button>
+      </div>
+    `);
+  };
 
   async function loadCatalog() {
     const result = await Promise.all(Object.entries(definitions).map(async ([key,definition]) => [key,await Admin.api(catalog+'/'+(definition.resource||key))]));
@@ -477,7 +619,22 @@
           }).join('')}
         </div>
       </div>
+
+      <div class="card" id="adminEmailQueueCard" style="margin-top:14px">
+        <div class="row-b" style="margin-bottom:12px;flex-wrap:wrap;gap:10px">
+          <div>
+            <h2 style="margin:0">Hàng đợi Email &amp; Nhắc lịch tự động</h2>
+            <p class="sub" style="margin-top:2px">Theo dõi hàng đợi gửi email từ EmailWorkerService (SKIP LOCKED · retry backoff) và kích hoạt gửi ngay tại giao diện Admin</p>
+          </div>
+          <div class="row" style="gap:8px">
+            <button type="button" class="btn sm" data-act="reload-email-queue">Làm mới</button>
+            <button type="button" class="btn p sm" id="btnRunEmailQueue" data-act="run-email-queue">▶ Chạy gửi email ngay</button>
+          </div>
+        </div>
+        <div id="adminEmailQueueBody"></div>
+      </div>
     `;
+    renderEmailQueueSection();
   }
 
   window.onUnifiedTypeChange = function(nextType) {
@@ -594,9 +751,12 @@
   window.editCatItem = (key, id) => startUnifiedCatalogEdit(key, id);
   Admin.register('admin-catalog',async () => {
     await loadCatalog();
-    return {title:'Danh mục & Cấu hình',html:Admin.view('admin-catalog'),bind(){renderUnifiedCatalog();}};
+    return {title:'Danh mục & Cấu hình',html:Admin.view('admin-catalog'),bind(){renderUnifiedCatalog(); loadEmailQueue();}};
   });
   Admin.actions({
+    'reload-email-queue': () => loadEmailQueue(),
+    'run-email-queue': el => window.runAdminEmailQueue(el),
+    'preview-email-item': el => window.previewEmailQueueItem(Number(el.dataset.id)),
     'open-course-modal': el => window.openCourseModal(el.dataset.id ? Number(el.dataset.id) : undefined),
     'open-class-modal': el => window.openAdminClassModal(el.dataset.id ? Number(el.dataset.id) : undefined),
     'open-class-detail': el => window.openAdminClassDetail(Number(el.dataset.id)),

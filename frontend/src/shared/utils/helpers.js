@@ -716,3 +716,123 @@ window.ECPicker = (() => {
 
   return { enhance, openMonthMenu, close: closeActive };
 })();
+
+/**
+ * Shared RFC 5545 iCalendar (.ics) exporter for Parent & Teaching portals.
+ * Produces Asia/Ho_Chi_Minh (+07:00) VTIMEZONE events with 30-minute VALARM reminders.
+ */
+window.ECCalendarExport = (() => {
+  const pad = (n) => String(n).padStart(2, "0");
+
+  function escText(value) {
+    return String(value ?? "")
+      .replace(/\\/g, "\\\\")
+      .replace(/\r\n|\r|\n/g, "\\n")
+      .replace(/;/g, "\\;")
+      .replace(/,/g, "\\,");
+  }
+
+  function foldLine(line) {
+    const encoder = typeof TextEncoder !== "undefined" ? new TextEncoder() : null;
+    if (!encoder || encoder.encode(line).length <= 75) return line;
+    const out = [];
+    let cur = "";
+    let limit = 75;
+    for (const ch of line) {
+      const next = cur + ch;
+      if (encoder.encode(next).length > limit && cur.length > 0) {
+        out.push(cur);
+        cur = ch;
+        limit = 74;
+      } else {
+        cur = next;
+      }
+    }
+    if (cur) out.push(cur);
+    return out.join("\r\n ");
+  }
+
+  function formatLocalDt(dateYmd, timeHm) {
+    const dMatch = String(dateYmd || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+    const tMatch = String(timeHm || "").match(/^(\d{1,2}):(\d{2})/);
+    if (!dMatch || !tMatch) return null;
+    return `${dMatch[1]}${dMatch[2]}${dMatch[3]}T${pad(Number(tMatch[1]))}${tMatch[2]}00`;
+  }
+
+  function utcStamp() {
+    const now = new Date();
+    return `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}T${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}Z`;
+  }
+
+  function buildIcs(events, calName = "Lịch EduCenter ERP") {
+    const stamp = utcStamp();
+    const lines = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//EduCenter ERP//Schedule Export//VI",
+      "CALSCALE:GREGORIAN",
+      "METHOD:PUBLISH",
+      `X-WR-CALNAME:${escText(calName)}`,
+      "X-WR-TIMEZONE:Asia/Ho_Chi_Minh",
+      "BEGIN:VTIMEZONE",
+      "TZID:Asia/Ho_Chi_Minh",
+      "X-LIC-LOCATION:Asia/Ho_Chi_Minh",
+      "BEGIN:STANDARD",
+      "TZOFFSETFROM:+0700",
+      "TZOFFSETTO:+0700",
+      "TZNAME:+07",
+      "DTSTART:19700101T000000",
+      "END:STANDARD",
+      "END:VTIMEZONE",
+    ];
+
+    let exported = 0;
+    for (let i = 0; i < (events || []).length; i++) {
+      const ev = events[i];
+      const dtStart = formatLocalDt(ev.date, ev.startTime);
+      const dtEnd = formatLocalDt(ev.date, ev.endTime);
+      if (!dtStart || !dtEnd) continue;
+      exported++;
+      const uid = String(ev.uid || `ec-${dtStart}-${i}@educenter.erp`).replace(/\s+/g, "-");
+      lines.push(
+        "BEGIN:VEVENT",
+        `UID:${uid}`,
+        `DTSTAMP:${stamp}`,
+        `DTSTART;TZID=Asia/Ho_Chi_Minh:${dtStart}`,
+        `DTEND;TZID=Asia/Ho_Chi_Minh:${dtEnd}`,
+        `SUMMARY:${escText(ev.summary || "Buổi học EduCenter")}`,
+      );
+      if (ev.location) lines.push(`LOCATION:${escText(ev.location)}`);
+      if (ev.description) lines.push(`DESCRIPTION:${escText(ev.description)}`);
+      lines.push(
+        "STATUS:CONFIRMED",
+        "BEGIN:VALARM",
+        "TRIGGER:-PT30M",
+        "ACTION:DISPLAY",
+        `DESCRIPTION:${escText("Nhắc lịch sau 30 phút: " + (ev.summary || "Buổi học"))}`,
+        "END:VALARM",
+        "END:VEVENT",
+      );
+    }
+    lines.push("END:VCALENDAR");
+    return { text: lines.map(foldLine).join("\r\n") + "\r\n", count: exported };
+  }
+
+  function download(filename, events, calName = "Lịch EduCenter ERP") {
+    const built = buildIcs(events, calName);
+    if (!built.count) return { ok: false, count: 0 };
+    const safeName = String(filename || "lich-educenter.ics").replace(/[^a-zA-Z0-9._-]+/g, "-");
+    const blob = new Blob([built.text], { type: "text/calendar;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = safeName.endsWith(".ics") ? safeName : `${safeName}.ics`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    return { ok: true, count: built.count, filename: link.download };
+  }
+
+  return { buildIcs, download };
+})();

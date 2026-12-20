@@ -68,6 +68,11 @@
 <header class="topbar">
   <div class="row">
     <button type="button" class="btn sm mob-toggle" style="display:none" id="admin-menu" aria-label="Mở menu">☰</button>
+    <button type="button" class="cmdk-trigger" id="cmdkTrigger" data-act="open-cmdk" aria-label="Tìm nhanh toàn cục (Ctrl+K)" title="Tìm nhanh học viên, phụ huynh, lớp, hóa đơn hoặc màn hình (Ctrl+K)">
+      <svg class="ui-ico sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <span class="cmdk-trigger-txt">Tìm nhanh HV, PH, lớp, HĐ…</span>
+      <kbd class="cmdk-kbd">Ctrl K</kbd>
+    </button>
     <div class="seg" id="seg" style="display:none"></div>
   </div>
   <div class="top-r">
@@ -319,5 +324,20 @@
     <div style="padding:28px 18px;text-align:center;color:var(--g400);font-size:13px">Chưa có thông báo mới.</div>
   </div>
 </div><dialog id="admin-dialog" aria-labelledby="dialog-title"><div id="dialog-content"></div></dialog>
+<dialog id="cmdk-dialog" class="cmdk-dialog" aria-label="Tìm nhanh toàn cục">
+  <div class="cmdk-box">
+    <div class="cmdk-input-row">
+      <svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input id="cmdk-input" type="search" autocomplete="off" spellcheck="false" placeholder="Gõ mã/tên Học viên, PH-..., Lớp học, Hóa đơn hoặc màn hình…" aria-label="Từ khóa tìm nhanh">
+      <kbd class="cmdk-kbd">ESC</kbd>
+    </div>
+    <div class="cmdk-results" id="cmdk-results" role="listbox"></div>
+    <div class="cmdk-foot">
+      <span><kbd>↑</kbd><kbd>↓</kbd> Di chuyển</span>
+      <span><kbd>Enter</kbd> Mở ngay</span>
+      <span><kbd>Esc</kbd> Đóng</span>
+    </div>
+  </div>
+</dialog>
 <div id="admin-toast" role="status" hidden></div><span id="admin-page-title" hidden></span>
 </body></html>

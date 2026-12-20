@@ -260,14 +260,24 @@
                   <span data-student-name>con</span>.
                 </p>
               </div>
-              <button
-                class="btn warn sm"
-                type="button"
-                data-action="leave"
-                data-needs-child
-              >
-                Gửi đơn xin nghỉ
-              </button>
+              <div class="row">
+                <button
+                  class="btn sm"
+                  type="button"
+                  data-action="export-ics"
+                  data-needs-child
+                >
+                  Xuất lịch (.ics)
+                </button>
+                <button
+                  class="btn warn sm"
+                  type="button"
+                  data-action="leave"
+                  data-needs-child
+                >
+                  Gửi đơn xin nghỉ
+                </button>
+              </div>
             </div>
             <div class="cal-box">
               <div class="cal-bar">
@@ -350,6 +360,16 @@
                   Chuyên cần, điểm chấm bài và nhận xét của giáo viên theo từng
                   buổi.
                 </p>
+              </div>
+              <div class="row">
+                <button
+                  class="btn p sm"
+                  type="button"
+                  data-action="print-progress"
+                  data-needs-child
+                >
+                  In / Lưu PDF phiếu học tập
+                </button>
               </div>
             </div>
             <div id="parentProgressCard" class="card parent-progress-card"></div>

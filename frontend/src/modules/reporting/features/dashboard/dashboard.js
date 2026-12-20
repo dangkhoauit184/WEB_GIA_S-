@@ -38,7 +38,7 @@
     if (!box || !s) return;
     const issues = Number(s.failedPermanent || 0) + Number(s.retrying || 0);
     if (issues <= 0) return;
-    box.insertAdjacentHTML('beforeend', `<div class="item"><span><b>${issues}</b> Email lỗi / chờ thử lại</span><span class="tag r">Kiểm tra SMTP</span></div>`);
+    box.insertAdjacentHTML('beforeend', `<div class="item"><span><b>${issues}</b> Email lỗi / chờ thử lại</span><button type="button" class="btn sm danger" data-act="open-email-queue">Mở hàng đợi</button></div>`);
   }
 
   function renderDashboardPayload(data) {
@@ -148,6 +148,7 @@
             });
           }
           renderDashboardPayload(data);
+          window.ECSmartAlerts?.mount('adminSmartAlertsCard');
           if (Admin.user?.role === 'ADMIN') {
             Admin.api('/api/communication/notifications/email-stats')
               .then(res => { dashState.email = res.summary; appendEmailAlert(); })
@@ -1257,6 +1258,137 @@
 
   Admin.register('admin-reports', reportsScreenHandler);
   Admin.register('staff-reports', reportsScreenHandler);
+
+  // ── 1b. Smart Operational Alerts (Admin + Giáo vụ) ──
+  window.ECSmartAlerts = (() => {
+    const CAT_SHORT = {
+      studentRisk: 'Học viên',
+      unassignedSessions: 'Phân công 48h',
+      overdueInvoices: 'Hóa đơn',
+      attendanceAndRequests: 'Check-out & Đơn',
+    };
+
+    async function mount(containerId) {
+      const root = Admin.$(containerId);
+      if (!root) return;
+      root.innerHTML = `
+        <div class="ec-alerts-head">
+          <div>
+            <h2>Cảnh báo vận hành thông minh</h2>
+            <p class="ec-alerts-sub">Đang quét tự động dữ liệu học viên, ca học 48h, công nợ và chấm công…</p>
+          </div>
+        </div>
+        <div class="ec-alerts-loading" role="status">Đang phân tích dữ liệu vận hành…</div>`;
+
+      let payload;
+      try {
+        payload = await Admin.api('/api/reporting/dashboard/alerts');
+      } catch (error) {
+        if (Admin.isAbortError(error)) return;
+        if (!root.isConnected) return;
+        root.innerHTML = `
+          <div class="ec-alerts-head">
+            <div><h2>Cảnh báo vận hành thông minh</h2></div>
+            <button type="button" class="btn sm" data-alerts-reload>Thử lại</button>
+          </div>
+          <p class="form-error" role="alert" style="margin:6px 0 0">${Admin.esc(error.message || 'Không tải được cảnh báo vận hành.')}</p>`;
+        root.querySelector('[data-alerts-reload]')?.addEventListener('click', () => mount(containerId));
+        return;
+      }
+      if (!root.isConnected) return;
+
+      const categories = Array.isArray(payload?.categories) ? payload.categories : [];
+      const counts = payload?.counts || { total: 0, critical: 0, warning: 0 };
+      const allFlat = categories.flatMap(cat => (cat.items || []).map(item => ({
+        ...item,
+        catKey: cat.key,
+        catLabel: CAT_SHORT[cat.key] || cat.label,
+      })));
+      allFlat.sort((a, b) => (a.severity === 'critical' ? 0 : 1) - (b.severity === 'critical' ? 0 : 1));
+
+      let activeCat = 'all';
+      let showAll = false;
+
+      const draw = () => {
+        const list = activeCat === 'all'
+          ? allFlat
+          : allFlat.filter(item => item.catKey === activeCat);
+        const visible = (!showAll && activeCat === 'all' && list.length > 6) ? list.slice(0, 6) : list;
+
+        const statusBadges = counts.total === 0
+          ? `<span class="tag ok">✓ Hệ thống vận hành ổn định</span>`
+          : [
+              counts.critical > 0 ? `<span class="tag r">${counts.critical} nghiêm trọng</span>` : '',
+              counts.warning > 0 ? `<span class="tag w">${counts.warning} cần chú ý</span>` : '',
+            ].filter(Boolean).join('');
+
+        const pills = [
+          `<button type="button" class="ec-alert-pill ${activeCat === 'all' ? 'on' : ''}" data-alert-cat="all">Tất cả <b>${counts.total}</b></button>`,
+          ...categories.map(cat => {
+            const n = (cat.items || []).length;
+            return `<button type="button" class="ec-alert-pill ${activeCat === cat.key ? 'on' : ''} ${n === 0 ? 'zero' : ''}" data-alert-cat="${Admin.esc(cat.key)}">${Admin.esc(cat.label)} <b>${n}</b></button>`;
+          }),
+        ].join('');
+
+        const rowsHtml = visible.length
+          ? `<div class="ec-alerts-list">${visible.map((item, idx) => `
+              <div class="ec-alert-row is-${item.severity === 'critical' ? 'critical' : 'warning'}">
+                <span class="ec-alert-dot" aria-hidden="true"></span>
+                <div class="ec-alert-body">
+                  <div class="ec-alert-top">
+                    <span class="ec-alert-cat">${Admin.esc(item.catLabel)}</span>
+                    <strong>${Admin.esc(item.title)}</strong>
+                  </div>
+                  <p class="ec-alert-detail">${Admin.esc(item.detail)}</p>
+                </div>
+                <button type="button" class="btn sm ${item.severity === 'critical' ? 'p' : ''}" data-alert-idx="${idx}">${Admin.esc(item.actionLabel || 'Xử lý ngay')} →</button>
+              </div>`).join('')}</div>
+              ${(!showAll && activeCat === 'all' && list.length > 6) ? `<div class="ec-alerts-more"><button type="button" class="btn sm" data-alerts-expand>Xem tất cả ${list.length} cảnh báo</button></div>` : ''}`
+          : `<div class="ec-alerts-ok">✓ Không có cảnh báo tồn đọng${activeCat === 'all' ? ' — trung tâm đang vận hành ổn định' : ' trong nhóm này'}.</div>`;
+
+        root.innerHTML = `
+          <div class="ec-alerts-head">
+            <div>
+              <div class="ec-alerts-title-row">
+                <h2>Cảnh báo vận hành thông minh</h2>
+                <div class="ec-alerts-badges">${statusBadges}</div>
+              </div>
+              <p class="ec-alerts-sub">Tự động quét học viên tụt phong độ/vắng nhiều, ca 48h thiếu phân công, hóa đơn quá hạn và quên check-out / đơn chờ &gt; 24h.</p>
+            </div>
+            <button type="button" class="btn sm" data-alerts-reload>Quét lại</button>
+          </div>
+          <div class="ec-alert-pills" role="tablist">${pills}</div>
+          ${rowsHtml}`;
+
+        root.querySelector('[data-alerts-reload]')?.addEventListener('click', () => mount(containerId));
+        root.querySelectorAll('[data-alert-cat]').forEach(btn => btn.addEventListener('click', () => {
+          activeCat = btn.dataset.alertCat || 'all';
+          showAll = false;
+          draw();
+        }));
+        root.querySelector('[data-alerts-expand]')?.addEventListener('click', () => {
+          showAll = true;
+          draw();
+        });
+        root.querySelectorAll('[data-alert-idx]').forEach(btn => btn.addEventListener('click', () => {
+          const item = visible[Number(btn.dataset.alertIdx)];
+          if (!item?.screen) return;
+          if (typeof Admin.jumpTo === 'function') {
+            Admin.jumpTo(item.screen, { searchKey: item.searchKey, searchQuery: item.searchQuery });
+          } else {
+            if (item.searchKey && item.searchQuery && window.StaffUI?.setSearch && ['stuBody', 'parentsTableBody'].includes(item.searchKey)) {
+              window.StaffUI.setSearch(item.searchKey, item.searchQuery);
+            }
+            window.showS(item.screen);
+          }
+        }));
+      };
+
+      draw();
+    }
+
+    return { mount };
+  })();
 
   if (document.body.dataset.portal === 'admissions') {
     window.addEventListener('DOMContentLoaded', () => {

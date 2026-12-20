@@ -8,6 +8,16 @@ final class DashboardController extends \App\Shared\ApiController
         return $this->respond(fn() => DashboardService::summary($this->request->getGet()));
     }
 
+    public function alerts()
+    {
+        return $this->respond(fn() => DashboardService::alerts());
+    }
+
+    public function quickSearch()
+    {
+        return $this->respond(fn() => DashboardService::quickSearch($this->request->getGet()));
+    }
+
     public function reportMeta()
     {
         return $this->respond(fn() => ReportsService::meta());

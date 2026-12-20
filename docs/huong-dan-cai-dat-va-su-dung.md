@@ -757,6 +757,7 @@ docker compose exec -T backend php spark educenter:email-status
 ```
 
    - Mở hộp thư thử Mailpit tại `http://127.0.0.1:8025` để kiểm tra email HTML/tiếng Việt đã gửi.
+   - **Thao tác trực tiếp trên web (chỉ Admin):** từ màn **Tổng quan Quản trị** bấm nút **Hàng đợi Email** (hoặc mở `Ctrl+K` → chọn **Hàng đợi Email & Nhắc lịch tự động** tại cuối màn **Danh mục & Cấu hình**) để xem trạng thái 4 nhóm email, xem trước nội dung từng email và bấm **▶ Chạy gửi email ngay** mà không cần mở terminal. Nếu SMTP/Mailpit chưa chạy, hệ thống báo cảnh báo nhanh trong ~2 giây và giữ nguyên hàng đợi chưa tiêu hao lượt thử.
 
 2. **Chạy định kỳ trên môi trường triển khai (SMTP thật):**
    - Điền biến môi trường SMTP thật trong `config/server.env` riêng trên server (`MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_ENCRYPTION=tls` hoặc `ssl`, `APP_BASE_URL=https://ten-mien-cua-ban`). Tuyệt đối không commit mật khẩu SMTP lên Git.

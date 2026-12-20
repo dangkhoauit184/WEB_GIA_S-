@@ -9,6 +9,7 @@ window.Admin = (() => {
   let renderVersion = 0;
   let screenController = null;
   let toastTimer;
+  let pendingJump = null;
   let period = new Date().toLocaleDateString('sv-SE').slice(0, 7);
   const $ = id => document.getElementById(id);
   const isAbortError = error => Boolean(error && error.name === 'AbortError');
@@ -298,6 +299,38 @@ window.Admin = (() => {
       $('admin-content').innerHTML = page.html;
       page.bind?.();
       document.querySelectorAll('[data-period-picker]').forEach(el => mountPeriodPicker(el.dataset.periodPicker));
+      if (pendingJump && pendingJump.screen === name) {
+        const jump = pendingJump;
+        pendingJump = null;
+        if (jump.searchKey && jump.searchQuery) {
+          if (name === 'admin-courses' && jump.searchKey === 'acClassSearch') {
+            document.querySelector('[data-ac-tab="classes"]')?.click();
+            document.querySelector('#acClassPills [data-cf="all"]')?.click();
+          } else if (name === 'admin-courses' && jump.searchKey === 'acEnrollSearch') {
+            document.querySelector('[data-ac-tab="enrollments"]')?.click();
+            document.querySelector('#acEnrollPills [data-ef="all"]')?.click();
+          } else if (name === 'admin-payments' && jump.searchKey === 'apTxSearch') {
+            document.querySelector('[data-pay-tab="tx"]')?.click();
+            document.querySelector('#apTxPills [data-tf="all"]')?.click();
+          } else if (name === 'staff-billing' && jump.searchKey === 'invSearch') {
+            document.querySelector('#invFilterPills [data-if="all"]')?.click();
+          } else if (name === 'staff-classes' && jump.searchKey === 'staffClassSearch') {
+            document.querySelector('#staffClassPills [data-scf="all"]')?.click();
+          }
+          const inp = $(jump.searchKey);
+          if (inp) {
+            inp.value = jump.searchQuery;
+            inp.dispatchEvent(new Event('input', { bubbles: true }));
+            if (jump.searchKey === 'staffSearchInput') window.renderStaff?.();
+          }
+        }
+        if (jump.scrollTo) {
+          requestAnimationFrame(() => {
+            const target = $(jump.scrollTo);
+            if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          });
+        }
+      }
     } catch (error) {
       if (isAbortError(error) || version !== renderVersion || !user) return;
       $('admin-content').innerHTML = `<div class="card"><h2>Không tải được dữ liệu</h2><p class="form-error" role="alert">${esc(error.message)}</p><button class="btn" id="admin-retry">Thử lại</button></div>`;
@@ -347,8 +380,18 @@ window.Admin = (() => {
     else reset();
   });
 
+  function jumpTo(screen, opts = {}) {
+    if (!screen) return;
+    if (opts.searchKey && opts.searchQuery && ['stuBody', 'parentsTableBody'].includes(opts.searchKey)) {
+      window.StaffUI?.setSearch?.(opts.searchKey, opts.searchQuery);
+    } else if ((opts.searchKey && opts.searchQuery) || opts.scrollTo) {
+      pendingJump = { screen, searchKey: opts.searchKey || null, searchQuery: opts.searchQuery || '', scrollTo: opts.scrollTo || null };
+    }
+    window.showS(screen);
+  }
+
   return { $, esc, money, date, query, api, isAbortError, heading, table, tag, button, kpi, emptyRow, actions, options, pager, bindPager, busy,
-    notify, dialog, formDialog, confirmDialog, mountPeriodPicker, logout, render, currentScreen, view:name => window.AdminViews[name],
+    notify, dialog, formDialog, confirmDialog, mountPeriodPicker, jumpTo, logout, render, currentScreen, view:name => window.AdminViews[name],
     get period() { return period; }, set period(value) { period = value; },
     register:(name, handler) => { screens[name] = handler; }, get user() { return user; } };
 })();
@@ -448,4 +491,168 @@ Admin.actions({
   'set-portal': el => window.setPortal(el.dataset.portal, true, el.dataset.screen),
   'change-payroll-month': el => window.changePayrollMonth?.(el.value),
   'show-toast': el => window.toast(el.dataset.msg || '', el.dataset.tone || 'info'),
+  'open-email-queue': () => Admin.jumpTo('admin-catalog', { scrollTo: 'adminEmailQueueCard' }),
+  'open-cmdk': () => window.ECCmdK?.open(),
 });
+
+// ── Global Command Palette (Ctrl + K) for Admin & Giáo vụ ──
+window.ECCmdK = (() => {
+  const norm = v => String(v || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+  let items = [];
+  let activeIdx = 0;
+  let debounceTimer = null;
+  let searchCtrl = null;
+  let wired = false;
+
+  function navScreens() {
+    const list = [];
+    document.querySelectorAll('#admin-nav button[data-screen]').forEach(btn => {
+      if (btn.style.display === 'none' || btn.hidden) return;
+      const screen = btn.dataset.screen;
+      const title = btn.textContent.trim();
+      list.push({ group: 'Màn hình chức năng', typeLabel: 'Màn hình', title, subtitle: `Chuyển tới ${title}`, screen, searchKey: null, searchQuery: null, scrollTo: null });
+    });
+    if (Admin.user?.role === 'ADMIN' && document.body.dataset.portal !== 'admissions') {
+      list.push({ group: 'Màn hình chức năng', typeLabel: 'Email Worker', title: 'Hàng đợi Email & Nhắc lịch tự động', subtitle: 'Theo dõi trạng thái & bấm gửi email ngay', screen: 'admin-catalog', searchKey: null, searchQuery: null, scrollTo: 'adminEmailQueueCard' });
+    }
+    return list;
+  }
+
+  function renderList(dataItems, loading, queryText) {
+    const box = Admin.$('cmdk-results');
+    if (!box) return;
+    const q = norm(queryText);
+    const matchedScreens = navScreens().filter(s => !q || norm(`${s.title} ${s.subtitle} ${s.screen}`).includes(q)).slice(0, q ? 5 : 8);
+    const remoteItems = (dataItems || []).map(r => ({ ...r, group: 'Dữ liệu hệ thống' }));
+    items = [...remoteItems, ...matchedScreens];
+    if (activeIdx >= items.length) activeIdx = 0;
+
+    if (!items.length && !loading) {
+      box.innerHTML = `<div class="cmdk-empty">Không tìm thấy kết quả khớp với "<b>${Admin.esc(queryText)}</b>".</div>`;
+      return;
+    }
+
+    let html = '';
+    if (loading) {
+      html += `<div class="cmdk-status" role="status">Đang tìm kiếm dữ liệu hệ thống…</div>`;
+    }
+    let lastGroup = '';
+    items.forEach((it, idx) => {
+      if (it.group !== lastGroup) {
+        lastGroup = it.group;
+        html += `<div class="cmdk-group">${Admin.esc(lastGroup)}</div>`;
+      }
+      html += `<button type="button" class="cmdk-item ${idx === activeIdx ? 'active' : ''}" role="option" aria-selected="${idx === activeIdx}" data-cmdk-idx="${idx}">
+        <div class="cmdk-item-main">
+          <strong>${Admin.esc(it.title)}</strong>
+          <span>${Admin.esc(it.subtitle || '')}</span>
+        </div>
+        <span class="cmdk-item-tag">${Admin.esc(it.typeLabel || 'Mở')}</span>
+      </button>`;
+    });
+    box.innerHTML = html;
+  }
+
+  function updateActive(nextIdx) {
+    if (!items.length) return;
+    activeIdx = (nextIdx + items.length) % items.length;
+    const box = Admin.$('cmdk-results');
+    if (!box) return;
+    box.querySelectorAll('[data-cmdk-idx]').forEach(el => {
+      const on = Number(el.dataset.cmdkIdx) === activeIdx;
+      el.classList.toggle('active', on);
+      el.setAttribute('aria-selected', String(on));
+      if (on) el.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  function execute(idx) {
+    const item = items[idx];
+    if (!item?.screen) return;
+    close();
+    Admin.jumpTo(item.screen, { searchKey: item.searchKey, searchQuery: item.searchQuery, scrollTo: item.scrollTo });
+  }
+
+  function triggerSearch(raw) {
+    clearTimeout(debounceTimer);
+    searchCtrl?.abort();
+    const q = String(raw || '').trim();
+    activeIdx = 0;
+    if (!q) {
+      renderList([], false, '');
+      return;
+    }
+    renderList([], true, q);
+    debounceTimer = setTimeout(async () => {
+      searchCtrl = new AbortController();
+      try {
+        const res = await Admin.api(`/api/reporting/dashboard/quick-search?${Admin.query({ q })}`, 'GET', undefined, { signal: searchCtrl.signal });
+        if (Admin.$('cmdk-dialog')?.open && Admin.$('cmdk-input')?.value.trim() === q) {
+          renderList(res?.items || [], false, q);
+        }
+      } catch (err) {
+        if (!Admin.isAbortError(err) && Admin.$('cmdk-dialog')?.open) {
+          renderList([], false, q);
+        }
+      }
+    }, 200);
+  }
+
+  function wire() {
+    if (wired) return;
+    const dlg = Admin.$('cmdk-dialog');
+    const inp = Admin.$('cmdk-input');
+    const box = Admin.$('cmdk-results');
+    if (!dlg || !inp || !box) return;
+    wired = true;
+
+    dlg.addEventListener('click', ev => { if (ev.target === dlg) close(); });
+    inp.addEventListener('input', () => triggerSearch(inp.value));
+    inp.addEventListener('keydown', ev => {
+      if (ev.key === 'ArrowDown') { ev.preventDefault(); updateActive(activeIdx + 1); }
+      else if (ev.key === 'ArrowUp') { ev.preventDefault(); updateActive(activeIdx - 1); }
+      else if (ev.key === 'Enter') { ev.preventDefault(); execute(activeIdx); }
+    });
+    box.addEventListener('click', ev => {
+      const btn = ev.target.closest('[data-cmdk-idx]');
+      if (btn) execute(Number(btn.dataset.cmdkIdx));
+    });
+    box.addEventListener('mousemove', ev => {
+      const btn = ev.target.closest('[data-cmdk-idx]');
+      if (btn && Number(btn.dataset.cmdkIdx) !== activeIdx) updateActive(Number(btn.dataset.cmdkIdx));
+    });
+  }
+
+  function open() {
+    if (!Admin.user) return;
+    wire();
+    const dlg = Admin.$('cmdk-dialog');
+    const inp = Admin.$('cmdk-input');
+    if (!dlg || !inp) return;
+    Admin.$('notifPanel')?.classList.remove('open');
+    Admin.$('userDropdown')?.classList.remove('show');
+    inp.value = '';
+    activeIdx = 0;
+    renderList([], false, '');
+    if (!dlg.open) dlg.showModal();
+    requestAnimationFrame(() => inp.focus());
+  }
+
+  function close() {
+    clearTimeout(debounceTimer);
+    searchCtrl?.abort();
+    const dlg = Admin.$('cmdk-dialog');
+    if (dlg?.open) dlg.close();
+  }
+
+  document.addEventListener('keydown', ev => {
+    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && ev.key.toLowerCase() === 'k') {
+      ev.preventDefault();
+      const dlg = Admin.$('cmdk-dialog');
+      if (dlg?.open) close();
+      else open();
+    }
+  });
+
+  return { open, close };
+})();
