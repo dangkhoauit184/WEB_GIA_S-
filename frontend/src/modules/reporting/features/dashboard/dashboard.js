@@ -16,7 +16,7 @@
     return `${d}/${m}`;
   };
   const fmtRate = v => (v === null || v === undefined ? '—' : `${Number(v).toFixed(1)}%`);
-  const fmtHours = mins => `${Number((Number(mins || 0) / 60).toFixed(1))} giờ`;
+  const fmtHours = mins => `${Number((Number(mins || 0) / 60).toFixed(2))} giờ`;
   const fmtNum = v => new Intl.NumberFormat('vi-VN').format(Number(v || 0));
   const fmtCompactMoney = v => {
     const n = Number(v || 0);
@@ -608,17 +608,17 @@
     payroll(data) {
       const s = data.summary;
       const roles = (data.byRole || []).filter(r => r.soCa > 0)
-        .map(r => `<span class="rpt-chip">${Admin.esc(r.tenNhom)} <b>${Admin.esc(Admin.money(r.tienCongCa))}</b><small>${r.soCa} ca · ${r.tongGio}g</small></span>`).join('');
+        .map(r => `<span class="rpt-chip">${Admin.esc(r.tenNhom)} <b>${Admin.esc(Admin.money(r.tienCongCa))}</b><small>${r.soCa} ca · ${r.tongGio} giờ</small></span>`).join('');
       const cols = [
         { label: 'Ngày · Giờ', render: r => twoLine(fmtDate(r.ngay), timeRange(r)) },
         { label: 'Lớp · Cơ sở', render: r => twoLine(r.maLop, r.tenCoSo) },
-        { label: 'Phút công', num: true, render: r => `${r.soPhutTinhCong}p${Number(r.soPhutTre) > 0 ? ` <small class="rpt-warn">(trễ ${r.soPhutTre}p)</small>` : ''}` },
+        { label: 'Giờ công', num: true, render: r => `${fmtHours(r.soPhutTinhCong)}${Number(r.soPhutTre) > 0 ? ` <small class="rpt-warn">(trễ ${fmtHours(r.soPhutTre)})</small>` : ''}` },
         { label: 'Tiền công', num: true, render: r => `<b>${Admin.money(r.tienCong)}</b>` },
       ];
       return {
         kpis: [
           { l: 'Quỹ lương dạy', v: Admin.money(s.tongTienCongCa), sub: `${s.soCa} ca · ${s.soNhanSu} nhân sự`, primary: true },
-          { l: 'Giờ công', v: `${s.tongGio} giờ`, sub: `Đi trễ ${s.soLanTre} lần (${s.soPhutTre}p)`, tone: 'i' },
+          { l: 'Giờ công', v: `${s.tongGio} giờ`, sub: `Đi trễ ${s.soLanTre} lần${Number(s.soPhutTre) > 0 ? ` (${fmtHours(s.soPhutTre)})` : ''}`, tone: 'i' },
           { l: 'Đã chi trả', v: Admin.money(s.tienDaTra), sub: `Chốt ${Admin.money(s.tienDaChot)} · Mở ${Admin.money(s.tienMo)}`, tone: 'g' },
           { l: 'Thu − Lương', v: Admin.money(s.chenhLechThuLuong), sub: `Thực thu ${Admin.money(s.thucThuRong)}`, tone: s.chenhLechThuLuong >= 0 ? 'g' : 'r' },
         ],
@@ -637,7 +637,7 @@
             { label: 'Nhân sự', render: r => twoLine(r.hoTen, r.maNs) },
             { label: 'Nhóm', render: r => tagOf(ROLE_GROUP_TAG, r.nhomNhanSu) },
             { label: 'Ca', num: true, render: r => String(r.soCa) },
-            { label: 'Giờ', num: true, render: r => `${r.tongGio}` },
+            { label: 'Giờ công', num: true, render: r => `${r.tongGio} giờ` },
             { label: 'Tiền công', num: true, render: r => `<b>${Admin.money(r.tienCongCa)}</b>` },
             { label: 'Kỳ công', render: r => tagOf(PAYROLL_ST_TAG, r.trangThaiKy) },
           ],

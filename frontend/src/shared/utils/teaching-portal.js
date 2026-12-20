@@ -124,6 +124,7 @@ window.TeachingPortal = (() => {
     const datetime = (value) =>
       value ? `${value.slice(11, 16)} · ${date(value)}` : "—";
     const time = (value) => value?.slice(0, 5) || "—";
+    const formatHours = (mins) => Number((Number(mins || 0) / 60).toFixed(2));
     const today = () => state.workspace.serverNow.slice(0, 10);
     const addDays = (value, count) =>
       new Date(Date.parse(value + "T12:00:00Z") + count * 86400000)
@@ -520,7 +521,7 @@ window.TeachingPortal = (() => {
       return `<section class="tp-session-banner tp-dashboard-banner"><div><span class="tag">${heading}</span>
         <h2>${escape(session.maLop)} — ${escape(session.tenLop)}</h2>
         <p>${placePrefix}${escape(formatPlaceWithRoom(session, cfg.placeDetailFallback || "Trực tuyến"))}</p>
-        <p><b>${time(session.gioBatDau)}–${time(session.gioKetThuc)}</b> (${duration} phút)${classroom ? ` · ${classroom.siSo} học viên` : ""}</p></div>
+        <p><b>${time(session.gioBatDau)}–${time(session.gioKetThuc)}</b> (${formatHours(duration)} giờ)${classroom ? ` · ${classroom.siSo} học viên` : ""}</p></div>
         ${button("Xem chi tiết ca →", "session", session.id, "p")}</section>`;
     }
 
@@ -570,7 +571,7 @@ window.TeachingPortal = (() => {
         [sessions.length, text.statToday],
         [workspace.classes.length, text.statClasses],
         [pending.length + openShifts.length, text.statOpenings],
-        [minutes, "Phút công tháng này"],
+        [`${formatHours(minutes)} giờ`, "Giờ công tháng này"],
       ];
 
       const openingsHtml =
@@ -731,7 +732,7 @@ window.TeachingPortal = (() => {
           reason = `Check-out trước giờ bắt đầu ca (${datetime(start)}).`;
         else reason = "Thời gian trong khung lịch chưa đủ 1 phút.";
       }
-      return `<span class="tp-work-minutes">${escape(session.soPhutTinhCong)} phút${reason ? `<small>${escape(reason)}</small>` : ""}</span>`;
+      return `<span class="tp-work-minutes">${escape(formatHours(session.soPhutTinhCong))} giờ${reason ? `<small>${escape(reason)}</small>` : ""}</span>`;
     }
 
     function formatBytes(bytes) {
@@ -848,8 +849,8 @@ window.TeachingPortal = (() => {
           ? [
               ["Check-in", datetime(session.checkinLuc)],
               ...(session.checkoutLuc ? [["Check-out", datetime(session.checkoutLuc)]] : []),
-              ...(presence !== null && presence !== undefined ? [["Hiện diện", presence + " phút"]] : []),
-              ["Phút tính công", workMinutes(session)],
+              ...(presence !== null && presence !== undefined ? [["Hiện diện", `${formatHours(presence)} giờ`]] : []),
+              ["Giờ tính công", workMinutes(session)],
               [
                 "Đi trễ",
                 Number(session.checkinTre)
@@ -869,7 +870,7 @@ window.TeachingPortal = (() => {
         checkinRaw &&
         !session.checkoutLuc &&
         (checkinRaw >= schedEnd || checkinRaw < schedStart)
-          ? `<p class="tp-muted" style="margin:10px 0 0;padding:8px 10px;border-radius:8px;background:var(--warn-ll);color:var(--warn);border:1px solid var(--warn-l)">Check-in ngoài khung lịch (${time(session.gioBatDau)}–${time(session.gioKetThuc)}). Chỉ phút trong khung lịch được tính công; vui lòng bấm <b>Check-out</b> khi kết thúc.</p>`
+          ? `<p class="tp-muted" style="margin:10px 0 0;padding:8px 10px;border-radius:8px;background:var(--warn-ll);color:var(--warn);border:1px solid var(--warn-l)">Check-in ngoài khung lịch (${time(session.gioBatDau)}–${time(session.gioKetThuc)}). Chỉ thời gian trong khung lịch được tính công; vui lòng bấm <b>Check-out</b> khi kết thúc.</p>`
           : "";
       const bannerMeta = `${date(session.ngay)} · ${time(session.gioBatDau)}–${time(session.gioKetThuc)}${cfg.showClassType && session.loaiLop ? " · " + escape(CLASS_TYPE_LABELS[session.loaiLop] || session.loaiLop) : ""}${session.loai === "bu" ? " · Học bù" : ""}`;
       const mainTeacherMeta = session.tenGiaoVienChinh
@@ -1345,18 +1346,18 @@ window.TeachingPortal = (() => {
       };
       return (
         head(screens.paysheet, "", button("In bảng công", "print")) +
-        `<div class="card"><div class="tp-toolbar" style="align-items:center">${field("Tháng", "timesheet-month", state.month, "month", "required")}<div class="row" style="gap:8px;flex-wrap:wrap"><span class="tag ok">${Math.floor(minutes / 60)} giờ ${minutes % 60} phút</span><span class="tag i">${sessions.filter((session) => session.checkoutLuc).length} ca hoàn tất</span><span>Kỳ công: ${tag(period)}</span></div></div>${table(
+        `<div class="card"><div class="tp-toolbar" style="align-items:center">${field("Tháng", "timesheet-month", state.month, "month", "required")}<div class="row" style="gap:8px;flex-wrap:wrap"><span class="tag ok">${formatHours(minutes)} giờ</span><span class="tag i">${sessions.filter((session) => session.checkoutLuc).length} ca hoàn tất</span><span>Kỳ công: ${tag(period)}</span></div></div>${table(
           [
             "Lớp · Ngày giờ",
             "Check-in / Out",
-            "Phút công",
+            "Giờ công",
             "Đi trễ",
             "Trạng thái",
             "Thao tác",
           ],
           sessions.map(
             (session) =>
-              `<tr><td><b>${escape(session.maLop)}</b> · ${date(session.ngay)}<br><small>${time(session.gioBatDau)}–${time(session.gioKetThuc)}</small></td><td><small>${fmtCheckRange(session)}</small></td><td><b>${workMinutes(session)}</b>${session.soPhutThucTe != null ? `<br><small>Hiện diện: ${escape(session.soPhutThucTe)}p</small>` : ""}</td><td>${session.checkinLuc ? (Number(session.checkinTre) ? tag("cho_duyet", "Đi trễ").replace("Chờ xử lý", "Đi trễ") : tag("hop_le", "Đúng giờ").replace("Hợp lệ", "Đúng giờ")) : "—"}</td><td>${tag(session.trangThaiCong)}</td><td class="act-col"><div class="act-row">${button("Xem ca", "session", session.id)}${session.quyenYeuCau?.coTheChinhCong ? button("Điều chỉnh", "correction", session.id) : ""}</div></td></tr>`,
+              `<tr><td><b>${escape(session.maLop)}</b> · ${date(session.ngay)}<br><small>${time(session.gioBatDau)}–${time(session.gioKetThuc)}</small></td><td><small>${fmtCheckRange(session)}</small></td><td><b>${workMinutes(session)}</b>${session.soPhutThucTe != null ? `<br><small>Hiện diện: ${formatHours(session.soPhutThucTe)} giờ</small>` : ""}</td><td>${session.checkinLuc ? (Number(session.checkinTre) ? tag("cho_duyet", "Đi trễ").replace("Chờ xử lý", "Đi trễ") : tag("hop_le", "Đúng giờ").replace("Hợp lệ", "Đúng giờ")) : "—"}</td><td>${tag(session.trangThaiCong)}</td><td class="act-col"><div class="act-row">${button("Xem ca", "session", session.id)}${session.quyenYeuCau?.coTheChinhCong ? button("Điều chỉnh", "correction", session.id) : ""}</div></td></tr>`,
           ),
         )}</div>`
       );
