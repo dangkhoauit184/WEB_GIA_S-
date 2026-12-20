@@ -752,14 +752,14 @@ window.TeachingPortal = (() => {
         metaParts.push(
           `${mat.tenTep}${mat.kichThuoc ? " · " + formatBytes(mat.kichThuoc) : ""}`,
         );
-      } else if (mat.url) {
-        metaParts.push(mat.url);
       }
+      const isLocalFile =
+        mat.laTepTaiLen || (typeof mat.url === "string" && mat.url.startsWith("/"));
       return `<div class="tp-material-current">
         <div><b>${escape(mat.tieuDe || mat.tenTep || "Tài liệu chuẩn bị buổi học")}</b>
         ${metaParts.length ? `<small class="tp-muted" style="display:block">${escape(metaParts.join(" · "))}</small>` : ""}
         ${mat.ghiChu ? `<p class="tp-muted" style="margin:4px 0 0">${escape(mat.ghiChu)}</p>` : ""}</div>
-        <div class="tp-actions">${link(mat.url, mat.laTepTaiLen ? "Xem / Tải tệp" : "Mở liên kết tài liệu")}</div>
+        <div class="tp-actions">${link(mat.url, isLocalFile ? "Xem / Tải tệp" : "Mở liên kết tài liệu")}</div>
       </div>`;
     }
 
@@ -790,7 +790,7 @@ window.TeachingPortal = (() => {
               <div class="tp-upload-picked" data-selected-file hidden></div>
             </div>
             ${field("Tiêu đề tài liệu", "tieuDe", mat.tieuDe || "", "text", 'maxlength="255" placeholder="VD: Bài giảng & BTVN tuần 4"')}
-            ${field("Hoặc liên kết (URL)", "fileUrl", !mat.laTepTaiLen ? mat.url || "" : "", "url", 'maxlength="255" placeholder="https://..."')}
+            ${field("Hoặc liên kết (URL)", "fileUrl", !mat.laTepTaiLen && /^https?:\/\//i.test(mat.url || "") ? mat.url : "", "url", 'maxlength="255" placeholder="https://..."')}
             <div class="full">${textarea("Hướng dẫn chuẩn bị (tùy chọn)", "ghiChu", mat.ghiChu || "", 15000)}</div>
           </div>
           <p class="tp-error" data-form-error role="alert" hidden></p>
