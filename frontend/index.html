@@ -693,6 +693,13 @@
       display: grid;
       place-items: center;
       flex-shrink: 0;
+      overflow: hidden;
+    }
+    .l-avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
     }
     .l-teacher-card h3 {
       font-size: 14.5px;
@@ -1889,10 +1896,13 @@
             if (t.chuyenMon) metaParts.push('Môn: ' + t.chuyenMon);
             if (expYears > 0) metaParts.push(expYears + ' năm kinh nghiệm');
             if (t.donViCongTac) metaParts.push(t.donViCongTac);
+            const avatarInner = t.avatarUrl
+              ? `<img src="${escapeHtml(t.avatarUrl)}" alt="${escapeHtml(t.hoTen)}" data-initial="${escapeHtml(nameInitial(t.hoTen))}" loading="lazy" onerror="this.parentElement.textContent=this.dataset.initial||''">`
+              : escapeHtml(nameInitial(t.hoTen));
             return `
               <article class="l-teacher-card">
                 <div class="l-teacher-head">
-                  <div class="l-avatar" aria-hidden="true">${escapeHtml(nameInitial(t.hoTen))}</div>
+                  <div class="l-avatar" ${t.avatarUrl ? '' : 'aria-hidden="true"'}>${avatarInner}</div>
                   <div>
                     <h3>${escapeHtml(t.hoTen)}</h3>
                     <div class="l-teacher-role">${escapeHtml(roleText)}</div>

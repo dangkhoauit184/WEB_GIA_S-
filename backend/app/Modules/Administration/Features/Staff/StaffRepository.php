@@ -9,6 +9,7 @@ final class StaffRepository
     public static function all(): array
     {
         $hidden = array_flip(\App\Modules\People\Features\Parents\ParentsRepository::hiddenPublicTeacherIds());
+        $avatars = self::avatarUrlMap();
         $rows = Store::rows("SELECT u.user_id,u.hoten,u.email,u.sdt,a.account_id,a.username,a.status,g.group_name,
             ns.id AS nhan_su_id,ns.phan_loai,ns.don_gia_gio_chuan,ns.gioi_thieu,ns.ngan_hang,ns.so_tai_khoan,
             (SELECT GROUP_CONCAT(CONCAT(m.ten,' ',sm.cap_lop_tu,'–',sm.cap_lop_den) SEPARATOR ', ')
@@ -22,6 +23,7 @@ final class StaffRepository
         foreach ($rows as &$row) {
             $nsId = isset($row['nhan_su_id']) ? (int)$row['nhan_su_id'] : 0;
             $row['hien_thi_cong_khai'] = $nsId > 0 ? !isset($hidden[$nsId]) : false;
+            $row['avatar_url'] = $avatars[(int)$row['user_id']] ?? null;
         }
         unset($row);
         return $rows;
@@ -99,6 +101,92 @@ final class StaffRepository
                 ['hienThiCongKhai' => !$visible],
                 ['thao_tac' => 'duyet_hien_thi_cong_khai', 'hienThiCongKhai' => $visible]);
             return ['userId' => $userId, 'nhanSuId' => $nsId, 'hienThiCongKhai' => $visible];
+        });
+    }
+
+    public static function avatarFilePath(string $hash): ?string
+    {
+        if (!preg_match('/^[a-f0-9]{64}$/D', $hash)) {
+            return null;
+        }
+        return WRITEPATH . 'uploads/staff-avatars/' . $hash . '.jpg';
+    }
+
+    public static function avatarUrlFromValue(?string $raw): ?string
+    {
+        $val = trim((string)$raw);
+        if ($val === '') {
+            return null;
+        }
+        if (preg_match('/^[a-f0-9]{64}$/D', $val)) {
+            $path = self::avatarFilePath($val);
+            return ($path !== null && is_file($path))
+                ? '/api/administration/staff/avatars/' . $val . '.jpg'
+                : null;
+        }
+        if (preg_match('~^https://~i', $val)) {
+            return $val;
+        }
+        return null;
+    }
+
+    public static function avatarUrlMap(): array
+    {
+        $rows = Store::rows("SELECT khoa, gia_tri FROM cau_hinh WHERE khoa LIKE 'staff.avatar.%'");
+        $map = [];
+        foreach ($rows as $row) {
+            $uid = (int)substr((string)$row['khoa'], strlen('staff.avatar.'));
+            if ($uid <= 0) continue;
+            $url = self::avatarUrlFromValue((string)$row['gia_tri']);
+            if ($url !== null) {
+                $map[$uid] = $url;
+            }
+        }
+        return $map;
+    }
+
+    public static function avatarUrl(int $userId): ?string
+    {
+        $row = Store::one('SELECT gia_tri FROM cau_hinh WHERE khoa=?', ['staff.avatar.' . $userId]);
+        return $row ? self::avatarUrlFromValue((string)$row['gia_tri']) : null;
+    }
+
+    public static function saveAvatar(int $userId, string $hash, array $actor): array
+    {
+        return Store::transaction(function () use ($userId, $hash, $actor) {
+            PermissionsRepository::lockAdministrator($actor);
+            $person = self::find($userId);
+            if (!$person['nhan_su_id']) {
+                throw new ApiException(400, 'Chỉ hồ sơ giáo viên, gia sư hoặc trợ giảng mới hỗ trợ ảnh đại diện.');
+            }
+            $key = 'staff.avatar.' . $userId;
+            $before = Store::one('SELECT * FROM cau_hinh WHERE khoa=? FOR UPDATE', [$key]);
+            Store::execute(
+                'INSERT INTO cau_hinh(khoa,gia_tri,mo_ta) VALUES(?,?,?) ON DUPLICATE KEY UPDATE gia_tri=VALUES(gia_tri)',
+                [$key, $hash, 'Ảnh đại diện giảng viên công khai']
+            );
+            Store::recordAudit((int)$actor['userId'], 'sua', 'nhan_su_chuyen_mon', (int)$person['nhan_su_id'],
+                $before ? ['avatar' => $before['gia_tri']] : null,
+                ['thao_tac' => 'cap_nhat_avatar', 'avatar' => $hash]);
+            return ['userId' => $userId, 'avatarUrl' => '/api/administration/staff/avatars/' . $hash . '.jpg'];
+        });
+    }
+
+    public static function deleteAvatar(int $userId, array $actor): array
+    {
+        return Store::transaction(function () use ($userId, $actor) {
+            PermissionsRepository::lockAdministrator($actor);
+            $person = self::find($userId);
+            $key = 'staff.avatar.' . $userId;
+            $before = Store::one('SELECT * FROM cau_hinh WHERE khoa=? FOR UPDATE', [$key]);
+            Store::execute('DELETE FROM cau_hinh WHERE khoa=?', [$key]);
+            if ($before) {
+                Store::recordAudit((int)$actor['userId'], 'sua', 'nhan_su_chuyen_mon',
+                    $person['nhan_su_id'] ? (int)$person['nhan_su_id'] : null,
+                    ['avatar' => $before['gia_tri']],
+                    ['thao_tac' => 'xoa_avatar', 'avatar' => null]);
+            }
+            return ['userId' => $userId, 'avatarUrl' => null];
         });
     }
 }

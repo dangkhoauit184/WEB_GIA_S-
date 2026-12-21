@@ -175,7 +175,8 @@ final class ParentsRepository
         $hiddenSql = $hiddenIds ? ' AND ns.id NOT IN (' . implode(',', $hiddenIds) . ')' : '';
 
         // Strictly public teaching profile fields only (never email, phone, CCCD, bank, or pay rates).
-        $teachers = Store::rows("SELECT ns.id, ns.phan_loai AS phanLoai,
+        $avatarMap = \App\Modules\Administration\Features\Staff\StaffRepository::avatarUrlMap();
+        $teachers = Store::rows("SELECT ns.id, ns.user_id AS _uid, ns.phan_loai AS phanLoai,
                 ns.don_vi_cong_tac AS donViCongTac,
                 ns.gioi_thieu AS gioiThieu, ns.kinh_nghiem_nam AS kinhNghiemNam,
                 ns.hinh_thuc_day AS hinhThucDay, u.hoten AS hoTen,
@@ -186,6 +187,12 @@ final class ParentsRepository
             JOIN users u ON u.user_id=ns.user_id AND u.is_deleted=0
             WHERE ns.deleted_at IS NULL AND ns.trang_thai='hoat_dong'$hiddenSql
             ORDER BY ns.kinh_nghiem_nam DESC, ns.id ASC");
+        foreach ($teachers as &$teacherRow) {
+            $uid = (int)($teacherRow['_uid'] ?? 0);
+            $teacherRow['avatarUrl'] = $avatarMap[$uid] ?? null;
+            unset($teacherRow['_uid']);
+        }
+        unset($teacherRow);
 
         $contactRows = Store::rows("SELECT khoa, gia_tri FROM cau_hinh WHERE khoa IN ('hotline_trung_tam','email_trung_tam')");
         $contactMap = array_column($contactRows, 'gia_tri', 'khoa');

@@ -72,8 +72,12 @@
             ? (isPublic ? Admin.tag('Công khai web', 'ok') : Admin.tag('Ẩn trang chủ', 'w'))
             : Admin.tag('Tài khoản ẩn', 'r'))
         : '';
+      const avatarInitial = String(row.hoTen || 'U').trim().split(/\s+/).slice(-1)[0]?.[0]?.toUpperCase() || 'U';
+      const avatarHtml = row.avatarUrl
+        ? `<img src="${esc(row.avatarUrl)}" alt="${esc(row.hoTen)}" style="width:36px;height:36px;border-radius:50%;object-fit:cover;border:1px solid var(--g200);flex-shrink:0">`
+        : `<span style="width:36px;height:36px;border-radius:50%;background:var(--pri-ll);color:var(--pri-d);border:1px solid var(--pri-l);display:grid;place-items:center;font-weight:700;font-size:13px;flex-shrink:0">${esc(avatarInitial)}</span>`;
       return `<tr>
-      <td><b>${esc(row.hoTen)}</b><br><div class="row" style="gap:4px;flex-wrap:wrap;margin-top:3px">${Admin.tag(staffRoleName(row), 'i')}${publicTag}</div></td>
+      <td><div style="display:flex;align-items:center;gap:10px">${avatarHtml}<div><b>${esc(row.hoTen)}</b><br><div class="row" style="gap:4px;flex-wrap:wrap;margin-top:3px">${Admin.tag(staffRoleName(row), 'i')}${publicTag}</div></div></div></td>
       <td style="overflow-wrap:anywhere"><span style="font-size:12.5px">${esc(row.email)}</span><br><small>${esc(row.sdt || '—')}</small></td>
       <td><div style="font-size:12px"><div class="clamp-1" title="${esc(row.chuyenMon || row.gioiThieu || '')}">${esc(row.chuyenMon || row.gioiThieu || '—')}</div><small class="clamp-1" style="color:var(--g500)" title="${esc(row.lichRanh || '')}">${esc(row.lichRanh || 'Chưa có lịch rảnh')}</small></div></td>
       <td>${isTeaching ? `<b class="mono" style="white-space:nowrap">${money(row.donGiaGioChuan)}/h</b>` : '<small style="color:var(--g500)">Văn phòng</small>'}<br>${Admin.tag(row.status === 'active' ? 'Hoạt động' : (row.status === 'pending' ? 'Chờ duyệt' : 'Khóa'), row.status === 'active' ? 'ok' : 'r')}</td>
@@ -160,6 +164,22 @@
         </div>
         <form id="profileEditForm" data-on-submit="save-staff-profile">
           <div data-tp-pane="info">
+            <div style="display:flex;align-items:center;gap:14px;padding:12px;margin-bottom:14px;border:1px solid var(--g200);border-radius:10px;background:var(--g50)">
+              <div id="tpAvatarPreview" style="width:60px;height:60px;border-radius:50%;overflow:hidden;border:1.5px solid var(--pri-l);background:var(--pri-ll);color:var(--pri-d);display:grid;place-items:center;font-weight:800;font-size:20px;flex-shrink:0">
+                ${data.user.avatarUrl
+                  ? `<img src="${esc(data.user.avatarUrl)}" alt="${esc(p.hoTen || '')}" style="width:100%;height:100%;object-fit:cover;display:block">`
+                  : esc(String(p.hoTen || 'G').trim().split(/\s+/).slice(-1)[0]?.[0]?.toUpperCase() || 'G')}
+              </div>
+              <div style="flex:1;min-width:0">
+                <div style="font-weight:700;font-size:13px;color:var(--g900)">Ảnh đại diện giáo viên</div>
+                <div style="font-size:12px;color:var(--g500);margin:2px 0 8px">Hiển thị trong mục Đội ngũ giảng dạy trên Trang chủ (PNG/JPG/WEBP dưới 2 MB).</div>
+                <div class="row" style="gap:8px;flex-wrap:wrap">
+                  <input type="file" id="tpAvatarInput" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+                  <button type="button" class="btn sm p" data-act="pick-staff-avatar">Tải ảnh đại diện</button>
+                  <button type="button" class="btn sm danger" id="tpAvatarDeleteBtn" data-act="delete-staff-avatar" ${data.user.avatarUrl ? '' : 'hidden'}>Xóa ảnh</button>
+                </div>
+              </div>
+            </div>
             <div class="ec-form-grid">
               <label>Họ tên *<input name="hoTen" value="${esc(p.hoTen || '')}" required></label>
               <label>Email *<input name="email" type="email" value="${esc(p.email || '')}" required></label>
@@ -199,7 +219,54 @@
         </div>
       `;
       Admin.$('modalTeacherProfile').classList.add('show');
+      Admin.$('tpAvatarInput')?.addEventListener('change', event => window.uploadStaffAvatar(event.target));
     } catch (error) { toast(error.message, 'err'); }
+  };
+
+  function updateAvatarPreviewUI(url) {
+    const prev = Admin.$('tpAvatarPreview');
+    const delBtn = Admin.$('tpAvatarDeleteBtn');
+    const name = currentProfile?.professional?.hoTen || currentProfile?.user?.hoTen || 'G';
+    const initial = String(name).trim().split(/\s+/).slice(-1)[0]?.[0]?.toUpperCase() || 'G';
+    if (prev) {
+      prev.innerHTML = url
+        ? `<img src="${esc(url)}" alt="${esc(name)}" style="width:100%;height:100%;object-fit:cover;display:block">`
+        : esc(initial);
+    }
+    if (delBtn) delBtn.hidden = !url;
+    if (currentProfile?.user) currentProfile.user.avatarUrl = url;
+    const emp = employees.find(e => Number(e.userId) === Number(currentProfile?.userId));
+    if (emp) { emp.avatarUrl = url; renderStaff(); }
+  }
+
+  window.uploadStaffAvatar = async input => {
+    const file = input?.files?.[0];
+    if (!file || !currentProfile) return;
+    if (file.size > 2097152) {
+      toast('Chọn ảnh PNG/JPG/WEBP dưới 2 MB.', 'err');
+      input.value = '';
+      return;
+    }
+    const fd = new FormData();
+    fd.append('avatar', file);
+    try {
+      const res = await Admin.api(`/api/administration/staff/${currentProfile.userId}/avatar`, 'POST', fd);
+      updateAvatarPreviewUI(res.avatarUrl || null);
+      toast('Đã cập nhật ảnh đại diện giáo viên.', 'ok');
+    } catch (error) {
+      toast(error.message, 'err');
+    } finally {
+      input.value = '';
+    }
+  };
+
+  window.deleteStaffAvatar = button => {
+    if (!currentProfile) return;
+    Admin.busy(button, async () => {
+      await Admin.api(`/api/administration/staff/${currentProfile.userId}/avatar`, 'DELETE');
+      updateAvatarPreviewUI(null);
+      toast('Đã xóa ảnh đại diện giáo viên.', 'ok');
+    });
   };
 
   window.closeTeacherProfileModal = () => Admin.$('modalTeacherProfile').classList.remove('show');
@@ -265,5 +332,7 @@
     'add-profile-availability': () => window.addProfileAvailability(),
     'remove-profile-row': el => el.closest(el.dataset.sel)?.remove(),
     'save-admin-rate': el => window.saveAdminRate(el),
+    'pick-staff-avatar': () => Admin.$('tpAvatarInput')?.click(),
+    'delete-staff-avatar': el => window.deleteStaffAvatar(el),
   });
 })();
