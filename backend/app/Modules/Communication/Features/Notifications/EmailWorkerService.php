@@ -68,12 +68,13 @@ final class EmailWorkerService
                 ? 'Trực tuyến (Online)'
                 : trim(($s['ten_co_so'] ?: 'Tại trung tâm').($s['phong_hoc'] ? ' · '.$s['phong_hoc'] : ''));
 
-            // 1. Assigned teachers / tutors / teaching assistants
+            // 1. Assigned teachers / tutors / teaching assistants (skip placeholder @educenter.vn accounts)
             $staffRows = Store::rows("SELECT DISTINCT pc.user_id, pc.vai_tro
                 FROM phan_cong_buoi_hoc pc
                 JOIN users u ON u.user_id=pc.user_id AND u.is_deleted=0
                 JOIN account a ON a.user_id=pc.user_id AND a.status='active' AND a.is_deleted=0
-                WHERE pc.buoi_hoc_id=? AND pc.trang_thai<>'da_go'", [$s['id']]);
+                WHERE pc.buoi_hoc_id=? AND pc.trang_thai<>'da_go'
+                  AND LOWER(COALESCE(u.email, '')) NOT LIKE '%@educenter.vn'", [$s['id']]);
             foreach ($staffRows as $st) {
                 $roleLabel = $st['vai_tro'] === 'tro_giang' ? 'Trợ giảng' : 'Dạy chính';
                 Store::execute(
@@ -90,7 +91,7 @@ final class EmailWorkerService
                 if (Store::db()->affectedRows() > 0) $enqueuedStaff++;
             }
 
-            // 2. Parents of enrolled students (respecting individual makeup scope)
+            // 2. Parents of enrolled students (respecting individual makeup scope; skip placeholder @educenter.vn)
             $parentSql = "SELECT DISTINCT hv.phu_huynh_user_id AS user_id
                 FROM lop_hoc_vien x
                 JOIN hoc_vien hv ON hv.id=x.hoc_vien_id AND hv.deleted_at IS NULL
@@ -98,7 +99,8 @@ final class EmailWorkerService
                 WHERE x.lop_id=?
                   AND x.trang_thai IN ('dang_hoc','hoc_thu')
                   AND x.ngay_vao <= ?
-                  AND (x.ngay_roi IS NULL OR x.ngay_roi >= ?)";
+                  AND (x.ngay_roi IS NULL OR x.ngay_roi >= ?)
+                  AND LOWER(COALESCE(u.email, '')) NOT LIKE '%@educenter.vn'";
             $parentParams = [(int)$s['lop_id'], $s['ngay'], $s['ngay']];
             if ($s['loai'] === 'bu' && $s['pham_vi_bu'] === 'ca_nhan') {
                 $parentSql .= ' AND EXISTS (SELECT 1 FROM hoc_bu_hoc_vien hb WHERE hb.buoi_bu_id=? AND hb.hoc_vien_id=hv.id)';
@@ -431,6 +433,109 @@ final class EmailWorkerService
             'errors' => $errors,
             'durationMs' => (int)round((microtime(true) - $startedAt) * 1000),
         ];
+    }
+
+    /**
+     * Send (or resend) one specific email notification immediately from Admin Email Queue UI.
+     */
+    public static function sendSingle(int $id): array
+    {
+        date_default_timezone_set('Asia/Ho_Chi_Minh');
+        $row = Store::one(
+            "SELECT tb.id, tb.user_id, tb.loai, tb.tieu_de, tb.noi_dung, tb.doi_tuong_loai, tb.doi_tuong_id,
+                    tb.so_lan_thu_email, tb.trang_thai_email, tb.created_at,
+                    u.hoten, u.email, u.is_deleted AS user_deleted,
+                    a.status AS account_status,
+                    rg.group_name,
+                    ns.phan_loai
+             FROM thong_bao tb
+             LEFT JOIN users u ON u.user_id = tb.user_id
+             LEFT JOIN account a ON a.user_id = tb.user_id AND a.is_deleted = 0
+             LEFT JOIN role_group rg ON rg.group_id = a.group_id AND rg.is_deleted = 0
+             LEFT JOIN nhan_su_chuyen_mon ns ON ns.user_id = tb.user_id AND ns.deleted_at IS NULL
+             WHERE tb.id = ? AND tb.co_gui_email = 1
+             LIMIT 1",
+            [$id]
+        );
+        if (!$row) {
+            throw new \App\Shared\ApiException(404, 'Không tìm thấy email này trong hàng đợi.');
+        }
+
+        $config = config('Email');
+        if (strtolower((string)($config->protocol ?? 'smtp')) === 'smtp') {
+            $host = trim((string)($config->SMTPHost ?? ''));
+            $port = (int)($config->SMTPPort ?? 25);
+            if ($host === '') {
+                throw new \App\Shared\ApiException(400, 'Chưa cấu hình máy chủ SMTP trên môi trường hiện tại.');
+            }
+            $probeHost = (strtolower((string)($config->SMTPCrypto ?? '')) === 'ssl' && !str_contains($host, '://'))
+                ? 'ssl://' . $host
+                : $host;
+            $errno = 0;
+            $errstr = '';
+            $sock = @fsockopen($probeHost, $port > 0 ? $port : 25, $errno, $errstr, 2.5);
+            if ($sock === false) {
+                throw new \App\Shared\ApiException(502, "Không kết nối được máy chủ SMTP ({$host}:{$port}).");
+            }
+            fclose($sock);
+        }
+
+        $email = trim((string)($row['email'] ?? ''));
+        if ((int)($row['user_deleted'] ?? 1) !== 0 || $email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            throw new \App\Shared\ApiException(400, 'Địa chỉ email người nhận không hợp lệ.');
+        }
+
+        $recipient = [
+            'user_id' => (int)$row['user_id'],
+            'hoten' => (string)($row['hoten'] ?? ''),
+            'email' => $email,
+            'role' => self::resolveRecipientRole($row),
+        ];
+        $payload = EmailTemplate::build($row, $recipient);
+        $attempts = (int)$row['so_lan_thu_email'];
+
+        $mail = service('email');
+        $mail->clear(true);
+        $mail->setFrom($config->fromEmail, $config->fromName);
+        $mail->setTo($email);
+        $mail->setSubject($payload['subject']);
+        $mail->setMailType('html');
+        $mail->setMessage($payload['html']);
+        $mail->setAltMessage($payload['text']);
+
+        if (!$mail->send(false)) {
+            $debugger = method_exists($mail, 'printDebugger')
+                ? strip_tags((string)$mail->printDebugger(['headers']))
+                : '';
+            $msg = self::sanitizeError($debugger !== '' ? 'SMTP từ chối gửi: ' . $debugger : 'Không gửi được email qua SMTP.');
+            self::markTransientFailure($id, $attempts, self::DEFAULT_MAX_ATTEMPTS, $msg);
+            throw new \App\Shared\ApiException(502, $msg);
+        }
+
+        self::markSent($id);
+        return ['id' => $id, 'sent' => true, 'email' => $email, 'tieuDe' => (string)$row['tieu_de']];
+    }
+
+    public static function removeFromQueue(int $id): int
+    {
+        return Store::execute('UPDATE thong_bao SET co_gui_email = 0 WHERE id = ? AND co_gui_email = 1', [$id]);
+    }
+
+    public static function pruneVirtualEmails(): int
+    {
+        return Store::execute(
+            "UPDATE thong_bao tb
+             LEFT JOIN users u ON u.user_id = tb.user_id
+             SET tb.co_gui_email = 0
+             WHERE tb.co_gui_email = 1
+               AND (
+                 u.email IS NULL
+                 OR TRIM(u.email) = ''
+                 OR LOWER(u.email) LIKE '%@educenter.vn'
+                 OR LOWER(u.email) LIKE '%@educenter.test'
+                 OR LOWER(u.email) LIKE '%@example.%'
+               )"
+        );
     }
 
     public static function stats(int $maxAttempts = self::DEFAULT_MAX_ATTEMPTS): array

@@ -377,7 +377,11 @@
                   ${row.guiLuc ? `Gửi: ${Admin.esc(Admin.date(row.guiLuc))}` : `Tạo: ${Admin.esc(Admin.date(row.createdAt))}`}
                   ${row.loiEmail ? `<br><small style="color:var(--err)">${Admin.esc(row.loiEmail)}</small>` : ''}
                 </td>
-                <td class="act-col"><button type="button" class="btn sm" data-act="preview-email-item" data-id="${row.id}">Xem</button></td>
+                <td class="act-col"><div class="act-row">
+                  <button type="button" class="btn sm ${row.trangThaiEmail === 'da_gui' ? '' : 'p'}" data-act="send-email-item" data-id="${row.id}">${row.trangThaiEmail === 'da_gui' ? 'Gửi lại' : 'Gửi ngay'}</button>
+                  <button type="button" class="btn sm" data-act="preview-email-item" data-id="${row.id}">Xem</button>
+                  <button type="button" class="btn sm danger" data-act="remove-email-item" data-id="${row.id}">Xóa</button>
+                </div></td>
               </tr>
             `).join('') : empty(6, 'Chưa có thông báo nào được đánh dấu gửi Email trong hàng đợi.')}
           </tbody>
@@ -404,6 +408,34 @@
               : `Hàng đợi đang trống${added ? ` (đã nạp thêm ${added} nhắc lịch)` : ''}.`,
         lastEmailRun?.warning ? 'err' : (sent > 0 || claimed === 0 ? 'ok' : 'info')
       );
+    });
+  };
+
+  window.sendAdminEmailItem = async function(id, btn) {
+    await Admin.busy(btn, async () => {
+      const res = await Admin.api(`/api/communication/notifications/email-queue/${id}/send`, 'POST', {});
+      if (res?.queue) emailQueueData = res.queue;
+      renderEmailQueueSection();
+      toast(`Đã gửi email #${id} tới ${res?.item?.email || 'người nhận'}.`, 'ok');
+    });
+  };
+
+  window.removeAdminEmailItem = async function(id, btn) {
+    await Admin.busy(btn, async () => {
+      const res = await Admin.api(`/api/communication/notifications/email-queue/${id}`, 'DELETE');
+      if (res?.queue) emailQueueData = res.queue;
+      renderEmailQueueSection();
+      toast(`Đã gỡ email #${id} khỏi hàng đợi.`, 'ok');
+    });
+  };
+
+  window.pruneAdminVirtualEmails = async function(btn) {
+    await Admin.busy(btn, async () => {
+      const res = await Admin.api('/api/communication/notifications/email-queue/prune-virtual', 'POST', {});
+      if (res?.queue) emailQueueData = res.queue;
+      renderEmailQueueSection();
+      const n = Number(res?.removed || 0);
+      toast(n > 0 ? `Đã xóa ${n} email ảo khỏi hàng đợi.` : 'Không có email ảo nào trong hàng đợi.', 'ok');
     });
   };
 
@@ -631,8 +663,9 @@
             <p class="sub" style="margin-top:2px">Theo dõi trạng thái và gửi email thông báo, nhắc lịch học</p>
           </div>
           <div class="row" style="gap:8px">
+            <button type="button" class="btn sm" data-act="prune-virtual-emails">Dọn email ảo</button>
             <button type="button" class="btn sm" data-act="reload-email-queue">Làm mới</button>
-            <button type="button" class="btn p sm" id="btnRunEmailQueue" data-act="run-email-queue">▶ Chạy gửi email ngay</button>
+            <button type="button" class="btn p sm" id="btnRunEmailQueue" data-act="run-email-queue">▶ Chạy gửi tất cả</button>
           </div>
         </div>
         <div id="adminEmailQueueBody"></div>
@@ -775,6 +808,9 @@
   Admin.actions({
     'reload-email-queue': () => loadEmailQueue(),
     'run-email-queue': el => window.runAdminEmailQueue(el),
+    'send-email-item': el => window.sendAdminEmailItem(Number(el.dataset.id), el),
+    'remove-email-item': el => window.removeAdminEmailItem(Number(el.dataset.id), el),
+    'prune-virtual-emails': el => window.pruneAdminVirtualEmails(el),
     'preview-email-item': el => window.previewEmailQueueItem(Number(el.dataset.id)),
     'open-course-modal': el => window.openCourseModal(el.dataset.id ? Number(el.dataset.id) : undefined),
     'open-class-modal': el => window.openAdminClassModal(el.dataset.id ? Number(el.dataset.id) : undefined),

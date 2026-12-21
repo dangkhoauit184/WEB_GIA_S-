@@ -38,6 +38,7 @@ final class NotificationsRepository
             'noi_dung' => $data['noiDung'] ?? null,
             'doi_tuong_loai' => $data['doiTuongLoai'] ?? null,
             'doi_tuong_id' => $data['doiTuongId'] ?? null,
+            'co_gui_email' => !empty($data['coGuiEmail']) ? 1 : 0,
         ]);
         $row = Store::one('SELECT * FROM thong_bao WHERE id=?', [$id]);
         return NotificationsModel::map($row);
