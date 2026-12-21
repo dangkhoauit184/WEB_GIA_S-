@@ -19,6 +19,7 @@ final class NotificationsValidator
             'noiDung' => ['string', false],
             'doiTuongLoai' => ['string', false],
             'doiTuongId' => ['id', false],
+            'coGuiEmail' => ['bool', false],
         ]);
     }
 }

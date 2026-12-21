@@ -67,6 +67,49 @@ final class NotificationsService
         ];
     }
 
+    public static function sendEmailItem(int $id): array
+    {
+        $actor = \App\Modules\Administration\Features\Permissions\PermissionsFilter::administer();
+        $res = EmailWorkerService::sendSingle($id);
+        \App\Shared\Store::recordAudit((int)$actor['userId'], 'sua', 'thong_bao', $id, null, [
+            'thao_tac' => 'gui_email_don_le_ui',
+            'sent' => $res['sent'] ?? false,
+            'email' => $res['email'] ?? null,
+        ]);
+        return [
+            'item' => $res,
+            'queue' => EmailWorkerService::queueOverview(),
+        ];
+    }
+
+    public static function removeEmailItem(int $id): array
+    {
+        $actor = \App\Modules\Administration\Features\Permissions\PermissionsFilter::administer();
+        $removed = EmailWorkerService::removeFromQueue($id);
+        \App\Shared\Store::recordAudit((int)$actor['userId'], 'xoa', 'thong_bao', $id, null, [
+            'thao_tac' => 'xoa_hang_doi_email',
+            'removed' => $removed,
+        ]);
+        return [
+            'removed' => $removed,
+            'queue' => EmailWorkerService::queueOverview(),
+        ];
+    }
+
+    public static function pruneVirtualEmails(): array
+    {
+        $actor = \App\Modules\Administration\Features\Permissions\PermissionsFilter::administer();
+        $removed = EmailWorkerService::pruneVirtualEmails();
+        \App\Shared\Store::recordAudit((int)$actor['userId'], 'xoa', 'thong_bao', null, null, [
+            'thao_tac' => 'don_email_ao_hang_doi',
+            'removed' => $removed,
+        ]);
+        return [
+            'removed' => $removed,
+            'queue' => EmailWorkerService::queueOverview(),
+        ];
+    }
+
     public static function markRead(int $id): array
     {
         $user = Access::user();
