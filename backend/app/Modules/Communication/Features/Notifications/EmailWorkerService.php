@@ -11,6 +11,124 @@ final class EmailWorkerService
     public const CLAIM_LEASE_SECONDS = 300;
     private const BACKOFF_MINUTES = [2, 10, 30, 120, 360];
 
+    private static function httpsTransport(): ?array
+    {
+        $webhookUrl = trim((string)(getenv('MAIL_WEBHOOK_URL') ?: ''));
+        if ($webhookUrl !== '' && preg_match('~^https://~i', $webhookUrl)) {
+            $host = (string)(parse_url($webhookUrl, PHP_URL_HOST) ?: 'https-mail-relay');
+            return [
+                'kind' => 'webhook',
+                'host' => $host,
+                'port' => 443,
+                'url' => $webhookUrl,
+                'secret' => trim((string)(getenv('MAIL_WEBHOOK_SECRET') ?: '')),
+            ];
+        }
+        $brevoKey = trim((string)(getenv('BREVO_API_KEY') ?: ''));
+        if ($brevoKey !== '') {
+            return ['kind' => 'brevo', 'host' => 'api.brevo.com', 'port' => 443, 'apiKey' => $brevoKey];
+        }
+        $resendKey = trim((string)(getenv('RESEND_API_KEY') ?: ''));
+        if ($resendKey !== '') {
+            return ['kind' => 'resend', 'host' => 'api.resend.com', 'port' => 443, 'apiKey' => $resendKey];
+        }
+        return null;
+    }
+
+    private static function deliverViaHttps(array $transport, object $config, string $email, string $toName, array $payload): void
+    {
+        $fromEmail = trim((string)($config->fromEmail ?? 'noreply@educenter.test'));
+        $fromName = trim((string)($config->fromName ?? 'EduCenter ERP'));
+        $headers = ['Content-Type: application/json', 'Accept: application/json'];
+
+        if ($transport['kind'] === 'webhook') {
+            $url = $transport['url'];
+            $body = [
+                'secret' => $transport['secret'],
+                'to' => $email,
+                'toName' => $toName,
+                'fromEmail' => $fromEmail,
+                'fromName' => $fromName,
+                'subject' => $payload['subject'],
+                'html' => $payload['html'],
+                'text' => $payload['text'],
+            ];
+        } elseif ($transport['kind'] === 'brevo') {
+            $url = 'https://api.brevo.com/v3/smtp/email';
+            $headers[] = 'api-key: ' . $transport['apiKey'];
+            $body = [
+                'sender' => ['email' => $fromEmail, 'name' => $fromName],
+                'to' => [['email' => $email, 'name' => $toName ?: $email]],
+                'subject' => $payload['subject'],
+                'htmlContent' => $payload['html'],
+                'textContent' => $payload['text'],
+            ];
+        } else {
+            $url = 'https://api.resend.com/emails';
+            $headers[] = 'Authorization: Bearer ' . $transport['apiKey'];
+            $body = [
+                'from' => $fromName !== '' ? "{$fromName} <{$fromEmail}>" : $fromEmail,
+                'to' => [$email],
+                'subject' => $payload['subject'],
+                'html' => $payload['html'],
+                'text' => $payload['text'],
+            ];
+        }
+
+        $jsonBody = json_encode($body, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => $jsonBody,
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_MAXREDIRS => 5,
+            CURLOPT_CONNECTTIMEOUT => 6,
+            CURLOPT_TIMEOUT => 18,
+            CURLOPT_SSL_VERIFYPEER => true,
+        ]);
+        $resp = curl_exec($ch);
+        $curlErr = curl_error($ch);
+        $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($resp === false) {
+            throw new \RuntimeException('Không kết nối được cổng HTTPS gửi email: ' . $curlErr);
+        }
+        $decoded = is_string($resp) ? json_decode($resp, true) : null;
+        if ($status < 200 || $status >= 300) {
+            $errMsg = is_array($decoded) ? (string)($decoded['message'] ?? $decoded['error'] ?? '') : '';
+            throw new \RuntimeException('Cổng gửi email HTTPS trả mã ' . $status . ($errMsg !== '' ? ': ' . $errMsg : '.'));
+        }
+        if (is_array($decoded) && array_key_exists('ok', $decoded) && $decoded['ok'] === false) {
+            throw new \RuntimeException('HTTPS Mail Relay báo lỗi: ' . (string)($decoded['error'] ?? 'Không rõ nguyên nhân.'));
+        }
+    }
+
+    private static function deliverMessage(object $config, string $email, string $toName, array $payload): void
+    {
+        $https = self::httpsTransport();
+        if ($https !== null) {
+            self::deliverViaHttps($https, $config, $email, $toName, $payload);
+            return;
+        }
+        $mail = service('email');
+        $mail->clear(true);
+        $mail->setFrom($config->fromEmail, $config->fromName);
+        $mail->setTo($email);
+        $mail->setSubject($payload['subject']);
+        $mail->setMailType('html');
+        $mail->setMessage($payload['html']);
+        $mail->setAltMessage($payload['text']);
+        if (!$mail->send(false)) {
+            $debugger = method_exists($mail, 'printDebugger')
+                ? strip_tags((string)$mail->printDebugger(['headers']))
+                : '';
+            throw new \RuntimeException($debugger !== '' ? 'SMTP từ chối gửi: ' . $debugger : 'Không gửi được email qua SMTP.');
+        }
+    }
+
     public static function sanitizeError(string $raw): string
     {
         $clean = preg_replace('/[\r\n\t]+/', ' ', trim($raw)) ?? '';
@@ -299,7 +417,8 @@ final class EmailWorkerService
         }
 
         $config = config('Email');
-        if ($failFastOnConnectError && strtolower((string)($config->protocol ?? 'smtp')) === 'smtp') {
+        $https = self::httpsTransport();
+        if ($https === null && $failFastOnConnectError && strtolower((string)($config->protocol ?? 'smtp')) === 'smtp') {
             $host = trim((string)($config->SMTPHost ?? ''));
             $port = (int)($config->SMTPPort ?? 25);
             if ($host === '') {
@@ -368,24 +487,7 @@ final class EmailWorkerService
                 ];
 
                 $payload = EmailTemplate::build($row, $recipient);
-
-                $mail = service('email');
-                $mail->clear(true);
-                $mail->setFrom($config->fromEmail, $config->fromName);
-                $mail->setTo($email);
-                $mail->setSubject($payload['subject']);
-                $mail->setMailType('html');
-                $mail->setMessage($payload['html']);
-                $mail->setAltMessage($payload['text']);
-
-                $ok = $mail->send(false);
-                if (!$ok) {
-                    $debugger = '';
-                    if (method_exists($mail, 'printDebugger')) {
-                        $debugger = strip_tags((string)$mail->printDebugger(['headers']));
-                    }
-                    throw new \RuntimeException($debugger !== '' ? 'SMTP từ chối gửi: '.$debugger : 'Không gửi được email qua SMTP.');
-                }
+                self::deliverMessage($config, $email, $recipient['hoten'], $payload);
 
                 self::markSent($id);
                 $sent++;
@@ -462,7 +564,8 @@ final class EmailWorkerService
         }
 
         $config = config('Email');
-        if (strtolower((string)($config->protocol ?? 'smtp')) === 'smtp') {
+        $https = self::httpsTransport();
+        if ($https === null && strtolower((string)($config->protocol ?? 'smtp')) === 'smtp') {
             $host = trim((string)($config->SMTPHost ?? ''));
             $port = (int)($config->SMTPPort ?? 25);
             if ($host === '') {
@@ -494,20 +597,10 @@ final class EmailWorkerService
         $payload = EmailTemplate::build($row, $recipient);
         $attempts = (int)$row['so_lan_thu_email'];
 
-        $mail = service('email');
-        $mail->clear(true);
-        $mail->setFrom($config->fromEmail, $config->fromName);
-        $mail->setTo($email);
-        $mail->setSubject($payload['subject']);
-        $mail->setMailType('html');
-        $mail->setMessage($payload['html']);
-        $mail->setAltMessage($payload['text']);
-
-        if (!$mail->send(false)) {
-            $debugger = method_exists($mail, 'printDebugger')
-                ? strip_tags((string)$mail->printDebugger(['headers']))
-                : '';
-            $msg = self::sanitizeError($debugger !== '' ? 'SMTP từ chối gửi: ' . $debugger : 'Không gửi được email qua SMTP.');
+        try {
+            self::deliverMessage($config, $email, $recipient['hoten'], $payload);
+        } catch (\Throwable $e) {
+            $msg = self::sanitizeError($e->getMessage());
             self::markTransientFailure($id, $attempts, self::DEFAULT_MAX_ATTEMPTS, $msg);
             throw new \App\Shared\ApiException(502, $msg);
         }
@@ -589,9 +682,10 @@ final class EmailWorkerService
         $limit = max(1, min(100, $limit));
         $base = self::stats($maxAttempts);
         $config = config('Email');
-        $host = trim((string)($config->SMTPHost ?? ''));
-        $port = (int)($config->SMTPPort ?? 0);
-        $protocol = (string)($config->protocol ?? 'smtp');
+        $https = self::httpsTransport();
+        $host = $https !== null ? $https['host'] : trim((string)($config->SMTPHost ?? ''));
+        $port = $https !== null ? (int)$https['port'] : (int)($config->SMTPPort ?? 0);
+        $protocol = $https !== null ? 'https' : (string)($config->protocol ?? 'smtp');
         $fromEmail = (string)($config->fromEmail ?? '');
 
         $rows = Store::rows(
