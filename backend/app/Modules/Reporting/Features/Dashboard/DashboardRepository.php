@@ -122,6 +122,62 @@ final class DashboardRepository
         $isAdmin = ($actor['role'] ?? '') === 'ADMIN';
         [$clsScope, $clsParams] = \App\Shared\Access::classScope($actor);
 
+        // 0. (Chỉ Admin) Giao dịch chuyển khoản trực tuyến đang chờ Admin đối soát
+        $pendingPayments = [];
+        if ($isAdmin) {
+            $txRows = Store::rows(
+                "SELECT gd.id, gd.ma_yeu_cau, gd.nha_cung_cap, gd.so_tien, gd.trang_thai, gd.created_at,
+                        hd.ma_hd, hv.ho_ten AS ten_hoc_vien, ph.hoten AS ten_phu_huynh,
+                        COALESCE(
+                            JSON_UNQUOTE(JSON_EXTRACT(gd.metadata_json, '$.sepay_review.reason')),
+                            JSON_UNQUOTE(JSON_EXTRACT(gd.metadata_json, '$.payos_review.reason'))
+                        ) AS payment_review
+                 FROM giao_dich_truc_tuyen gd
+                 JOIN hoa_don hd ON hd.id = gd.hoa_don_id
+                 JOIN users ph ON ph.user_id = gd.phu_huynh_id
+                 LEFT JOIN dang_ky_khoa_hoc dk ON dk.id = hd.dang_ky_khoa_hoc_id
+                 LEFT JOIN lop_hoc_vien lhv ON lhv.id = hd.lop_hoc_vien_id
+                 LEFT JOIN hoc_vien hv ON hv.id = COALESCE(dk.hoc_vien_id, lhv.hoc_vien_id)
+                 WHERE gd.trang_thai = 'cho_xac_nhan'
+                 ORDER BY (COALESCE(
+                            JSON_EXTRACT(gd.metadata_json, '$.sepay_review'),
+                            JSON_EXTRACT(gd.metadata_json, '$.payos_review')
+                          ) IS NOT NULL) DESC,
+                          gd.created_at DESC, gd.id DESC
+                 LIMIT 10"
+            );
+            $providerMap = ['VIETQR_NAPAS' => 'VietQR', 'SEPAY' => 'SePay', 'PAYOS' => 'payOS'];
+            foreach ($txRows as $r) {
+                $prov = $providerMap[(string)$r['nha_cung_cap']] ?? (string)$r['nha_cung_cap'];
+                $timeStr = !empty($r['created_at']) ? date('d/m H:i', strtotime((string)$r['created_at'])) : '';
+                $stuName = (string)($r['ten_hoc_vien'] ?: 'Học viên');
+                $review = trim((string)($r['payment_review'] ?? ''));
+                $statusNote = $review !== ''
+                    ? $review
+                    : ($r['nha_cung_cap'] === 'SEPAY'
+                        ? 'SePay chờ ngân hàng/Admin đối soát'
+                        : ($r['nha_cung_cap'] === 'PAYOS'
+                            ? 'payOS chờ kiểm tra/đối soát'
+                            : 'Phụ huynh đã báo chuyển khoản · Chờ Admin đối soát'));
+                $detailParts = array_filter([
+                    "{$stuName} (PH {$r['ten_phu_huynh']})",
+                    $prov,
+                    $timeStr !== '' ? "lúc {$timeStr}" : null,
+                    $statusNote,
+                ]);
+                $pendingPayments[] = [
+                    'id' => 'pay-' . (int)$r['id'],
+                    'severity' => 'critical',
+                    'title' => "GD-{$r['id']} · {$r['ma_hd']} · " . number_format((int)$r['so_tien'], 0, ',', '.') . ' ₫',
+                    'detail' => implode(' · ', $detailParts),
+                    'actionLabel' => 'Đối soát ngay',
+                    'screen' => 'admin-payments',
+                    'searchKey' => 'apTxSearch',
+                    'searchQuery' => 'GD-' . (int)$r['id'],
+                ];
+            }
+        }
+
         // 1. Học viên có nguy cơ tụt phong độ (vắng >= 2 buổi trong 30 ngày hoặc điểm giảm >= 1.5 / điểm mới nhất < 5.0)
         $studentRisk = [];
         if (self::actorCan($actor, 'QuanLyLopHoc') || self::actorCan($actor, 'VanHanhBuoiHoc') || self::actorCan($actor, 'BaoCaoThongKe')) {
@@ -394,9 +450,18 @@ final class DashboardRepository
             }
         }
 
-        $allItems = array_merge($studentRisk, $unassignedSessions, $overdueInvoices, $attendanceAndRequests);
+        $allItems = array_merge($pendingPayments, $studentRisk, $unassignedSessions, $overdueInvoices, $attendanceAndRequests);
         $criticalCount = count(array_filter($allItems, static fn($i) => $i['severity'] === 'critical'));
         $warningCount = count(array_filter($allItems, static fn($i) => $i['severity'] === 'warning'));
+
+        $categories = [];
+        if ($isAdmin) {
+            $categories[] = ['key' => 'pendingPayments', 'label' => 'Chờ đối soát CK', 'items' => $pendingPayments];
+        }
+        $categories[] = ['key' => 'studentRisk', 'label' => 'Học viên cần chú ý', 'items' => $studentRisk];
+        $categories[] = ['key' => 'unassignedSessions', 'label' => 'Ca 48h thiếu phân công', 'items' => $unassignedSessions];
+        $categories[] = ['key' => 'overdueInvoices', 'label' => 'Hóa đơn quá/sắp hạn', 'items' => $overdueInvoices];
+        $categories[] = ['key' => 'attendanceAndRequests', 'label' => 'Quên check-out & Đơn > 24h', 'items' => $attendanceAndRequests];
 
         return [
             'generatedAt' => date('c'),
@@ -404,17 +469,13 @@ final class DashboardRepository
                 'total' => count($allItems),
                 'critical' => $criticalCount,
                 'warning' => $warningCount,
+                'pendingPayments' => count($pendingPayments),
                 'studentRisk' => count($studentRisk),
                 'unassignedSessions' => count($unassignedSessions),
                 'overdueInvoices' => count($overdueInvoices),
                 'attendanceAndRequests' => count($attendanceAndRequests),
             ],
-            'categories' => [
-                ['key' => 'studentRisk', 'label' => 'Học viên cần chú ý', 'items' => $studentRisk],
-                ['key' => 'unassignedSessions', 'label' => 'Ca 48h thiếu phân công', 'items' => $unassignedSessions],
-                ['key' => 'overdueInvoices', 'label' => 'Hóa đơn quá/sắp hạn', 'items' => $overdueInvoices],
-                ['key' => 'attendanceAndRequests', 'label' => 'Quên check-out & Đơn > 24h', 'items' => $attendanceAndRequests],
-            ],
+            'categories' => $categories,
         ];
     }
 

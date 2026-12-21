@@ -1273,6 +1273,7 @@
   // ── 1b. Smart Operational Alerts (Admin + Giáo vụ) ──
   window.ECSmartAlerts = (() => {
     const CAT_SHORT = {
+      pendingPayments: 'Đối soát CK',
       studentRisk: 'Học viên',
       unassignedSessions: 'Phân công 48h',
       overdueInvoices: 'Hóa đơn',
@@ -1286,7 +1287,7 @@
         <div class="ec-alerts-head">
           <div>
             <h2>Cảnh báo vận hành thông minh</h2>
-            <p class="ec-alerts-sub">Đang quét tự động dữ liệu học viên, ca học 48h, công nợ và chấm công…</p>
+            <p class="ec-alerts-sub">Đang quét tự động giao dịch chờ đối soát, học viên, ca học 48h, công nợ và chấm công…</p>
           </div>
         </div>
         <div class="ec-alerts-loading" role="status">Đang phân tích dữ liệu vận hành…</div>`;

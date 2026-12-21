@@ -60,4 +60,19 @@ final class TuitionRepository
         return Store::rows('SELECT t.*,u.hoten AS ten_nguoi_thu FROM thanh_toan t JOIN users u ON u.user_id=t.nguoi_thu_id
             WHERE t.hoa_don_id=? ORDER BY t.id DESC', [$id]);
     }
+
+    public static function pendingTransactions(int $id): array
+    {
+        return Store::rows(
+            "SELECT gd.id, gd.ma_yeu_cau, gd.nha_cung_cap, gd.so_tien, gd.trang_thai, gd.created_at,
+                    COALESCE(
+                        JSON_UNQUOTE(JSON_EXTRACT(gd.metadata_json, '$.sepay_review.reason')),
+                        JSON_UNQUOTE(JSON_EXTRACT(gd.metadata_json, '$.payos_review.reason'))
+                    ) AS payment_review
+             FROM giao_dich_truc_tuyen gd
+             WHERE gd.hoa_don_id = ? AND gd.trang_thai IN ('cho_xac_nhan', 'khoi_tao')
+             ORDER BY gd.id DESC",
+            [$id]
+        );
+    }
 }

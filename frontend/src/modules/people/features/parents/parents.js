@@ -1259,17 +1259,23 @@
           `<strong class="parent-due">${money(remaining)}</strong>`,
         );
       const pending=pendingPayment(invoice);
-      if (!payment || !remaining || (pending && !['PAYOS', 'SEPAY'].includes(pending.channel))) {
+      const isManualPending = Boolean(pending && !['PAYOS', 'SEPAY'].includes(pending.channel));
+      if (!payment || !remaining || isManualPending) {
         stopPaymentPolling();
         const waitingBox = pending && remaining > 0
-          ? `<div id="manualPayStateBox" class="pay-status-box is-waiting" role="status" aria-live="polite"><div class="pay-status-left"><span class="pay-spinner" aria-hidden="true"></span><div class="pay-status-copy"><strong id="manualPayTitle">Đang chờ Admin đối soát chuyển khoản…</strong><small id="manualPaySub">Đã gửi thông báo chuyển khoản. Trạng thái sẽ tự động cập nhật ngay khi trung tâm xác nhận.</small></div></div><button class="btn sm" type="button" id="manualPayCheck">Kiểm tra ngay</button></div>`
+          ? `<div id="manualPayStateBox" class="pay-status-box is-waiting" role="status" aria-live="polite"><div class="pay-status-left"><span class="pay-spinner" aria-hidden="true"></span><div class="pay-status-copy"><strong id="manualPayTitle">${isManualPending ? 'Đang chờ Admin đối soát chuyển khoản…' : 'Đang chờ ngân hàng xác nhận thanh toán tự động…'}</strong><small id="manualPaySub">${isManualPending ? 'Đã gửi thông báo chuyển khoản. Trạng thái sẽ tự động cập nhật ngay khi trung tâm xác nhận.' : 'Bấm Thanh toán QR để mở lại mã QR chuyển khoản, hoặc bấm Kiểm tra ngay sau khi đã chuyển.'}</small></div></div><button class="btn sm" type="button" id="manualPayCheck">Kiểm tra ngay</button></div>`
           : "";
+        const detailAction = remaining <= 0
+          ? button("In hóa đơn", "print")
+          : isManualPending
+            ? ""
+            : button("Thanh toán QR", "pay", invoice.id, "p");
         openDialog(
           "Chi tiết hóa đơn",
           `<div id="manualPayStage"><div class="parent-summary">${summary}</div>${waitingBox}</div>`,
           null,
           "",
-          button("In hóa đơn", "print"),
+          detailAction,
         );
         if (pending && remaining > 0) {
           let manualStopped = false;
@@ -1299,6 +1305,10 @@
                   <h3 class="pay-success-title">Đã xác nhận thanh toán!</h3>
                   <p class="pay-success-sub">Trung tâm đã đối soát khoản thu và cập nhật hoàn tất cho hóa đơn <strong>${esc(invoice.code)}</strong>.</p>
                 </div>`;
+                const foot = dialog.querySelector(".parent-dialog-foot");
+                if (foot) {
+                  foot.innerHTML = `${button("In hóa đơn", "print")}<button class="btn p" type="button" data-action="dialog-close">Hoàn tất</button>`;
+                }
                 await loadData();
                 notify(`Hóa đơn ${invoice.code} đã được xác nhận thanh toán!`);
                 return;

@@ -83,15 +83,33 @@
       const pubBtn = Admin.$('btnPublishInv');
       if (pubBtn) pubBtn.hidden = selected.trangThai !== 'nhap';
 
+      const pendingTxs = (selected.pendingTransactions || []).filter(t => ['cho_xac_nhan', 'khoi_tao'].includes(t.trangThai));
+      const pendingTxHtml = pendingTxs.length
+        ? `<div class="ec-info-box warn" style="margin-bottom:12px">
+            <b>Giao dịch chuyển khoản chờ đối soát (${pendingTxs.length})</b>
+            ${pendingTxs.map(t => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px;padding-top:6px;border-top:1px dashed var(--g200)">
+              <div>
+                <b class="code-short">GD-${t.id}</b> · <b>${Admin.money(t.soTien)}</b> · ${Admin.tag(({ VIETQR_NAPAS:'VietQR', SEPAY:'SePay', PAYOS:'payOS' }[t.nhaCungCap] || t.nhaCungCap), 'i')}
+                <br><small>${Admin.esc(Admin.date(t.createdAt))}${t.paymentReview ? ' · <span class="form-error">' + Admin.esc(t.paymentReview) + '</span>' : ''}</small>
+              </div>
+              ${isAdmin
+                ? (t.nhaCungCap === 'PAYOS'
+                    ? `<button type="button" class="btn p sm" data-act="inv-check-payos" data-id="${t.id}">Kiểm tra payOS</button>`
+                    : `<button type="button" class="btn p sm" data-act="inv-confirm-tx" data-id="${t.id}">Xác nhận đối soát</button>`)
+                : '<small style="color:var(--g600)">Chờ Admin xác nhận</small>'}
+            </div>`).join('')}
+          </div>`
+        : '';
+
       const receipts = selected.receipts || [];
-      Admin.$('invReceiptsBox').innerHTML = receipts.length
+      Admin.$('invReceiptsBox').innerHTML = pendingTxHtml + (receipts.length
         ? `<b style="font-size:12px;display:block;margin-bottom:6px">Lịch sử phiếu thu (${receipts.length})</b>` + Admin.table([
             { label:'Ngày thu', render:r => Admin.esc(Admin.date(r.ngayThanhToan)) },
             { key:'maGiaoDich', label:'Mã chứng từ' },
             { label:'Số tiền', render:r => `<b>${Admin.money(r.soTien)}</b>` },
             { key:'tenNguoiThu', label:'Xác nhận' },
           ], receipts)
-        : '<p style="font-size:12px;color:var(--g500);margin:0">Chưa có phiếu thu nào được ghi nhận.</p>';
+        : '<p style="font-size:12px;color:var(--g500);margin:0">Chưa có phiếu thu nào được ghi nhận.</p>');
 
       if (Admin.$('invAdminPayBox')) {
         Admin.$('invAdminPayBox').hidden = !isAdmin || rem <= 0 || selected.trangThai === 'nhap' || selected.trangThai === 'huy';
@@ -166,6 +184,33 @@
         Admin.render();
       }
     });
+  };
+
+  window.invConfirmTx = txId => {
+    if (!selected) return;
+    const tx = (selected.pendingTransactions || []).find(t => Number(t.id) === Number(txId));
+    const targetInvId = selected.id;
+    Admin.confirmDialog(
+      'Xác nhận giao dịch trực tuyến',
+      `GD-${txId} · ${selected.maHd} · ${Admin.money(tx?.soTien || 0)}. Chỉ xác nhận sau khi đã đối chiếu tiền vào ngân hàng.`,
+      async () => {
+        await Admin.api(`/api/finance/tuition/transactions/${txId}/confirm`, 'POST', {});
+        keepSelectedId = targetInvId;
+        toast('Đã xác nhận đối soát, lập phiếu thu và cập nhật công nợ.', 'ok');
+        Admin.render();
+      }
+    );
+  };
+
+  window.invCheckPayos = async txId => {
+    if (!selected) return;
+    const targetInvId = selected.id;
+    try {
+      const r = await Admin.api(`/api/finance/tuition/transactions/${txId}/check-payos`, 'POST', {});
+      keepSelectedId = targetInvId;
+      toast(r.paid ? 'Đã xác minh khoản thu với payOS.' : (r.review || 'payOS chưa nhận đủ khoản thanh toán.'), r.review ? 'err' : 'ok');
+      Admin.render();
+    } catch (error) { toast(error.message, 'err'); }
   };
 
   window.printSelectedInvoice = async () => {
@@ -371,6 +416,8 @@
     'publish-selected-invoice': () => window.publishSelectedInvoice?.(),
     'print-selected-invoice': () => window.printSelectedInvoice?.(),
     'do-payment': () => window.doPayment?.(),
+    'inv-confirm-tx': el => window.invConfirmTx?.(Number(el.dataset.id)),
+    'inv-check-payos': el => window.invCheckPayos?.(Number(el.dataset.id)),
     'admin-bank-form': el => window.adminBankForm(el.dataset.id || ''),
     'admin-qr-preview': el => window.adminQrPreview(el.dataset.id),
     'admin-connect-payos': () => window.adminConnectPayos(),

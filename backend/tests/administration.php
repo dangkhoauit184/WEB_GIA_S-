@@ -895,15 +895,22 @@ try {
     Store::execute('UPDATE so_theo_doi_buoi_hoc SET diem_bai_tap_giay=4.5 WHERE buoi_hoc_id=? AND hoc_vien_id=?',[$staffOnlHomeId,$studentId]);
     $alertInvCode=(string)$staffInvoice['maHd'];
     Store::execute('UPDATE hoa_don SET han_thanh_toan=? WHERE id=?',[$alertYesterday,$staffInvoice['id']]);
+    $alertPendingTxId=Store::insert('giao_dich_truc_tuyen',[
+        'ma_yeu_cau'=>'GD-ALERT-'.$suffix,'hoa_don_id'=>$staffInvoice['id'],'phu_huynh_id'=>$parent,
+        'nha_cung_cap'=>'VIETQR_NAPAS','so_tien'=>100000,'tien_te'=>'VND','trang_thai'=>'khoi_tao',
+    ]);
+    Store::execute("UPDATE giao_dich_truc_tuyen SET trang_thai='cho_xac_nhan' WHERE id=?",[$alertPendingTxId]);
     $adminAlerts=requestOk('/api/reporting/dashboard/alerts','GET',null,$token);
     $staffAlerts=requestOk('/api/reporting/dashboard/alerts','GET',null,$staffToken);
     $alertCats=array_column($adminAlerts['categories']??[],'items','key');
-    check(count($adminAlerts['categories']??[])===4 && ($adminAlerts['counts']['total']??0)>=4,'Smart Alerts returns all 4 operational categories');
+    $staffAlertCats=array_column($staffAlerts['categories']??[],'items','key');
+    check(count($adminAlerts['categories']??[])===5 && ($adminAlerts['counts']['total']??0)>=5,'Smart Alerts returns all 5 operational categories for Admin');
+    check(in_array('pay-'.$alertPendingTxId,array_column($alertCats['pendingPayments']??[],'id'),true),'Smart Alerts detects pending online transfer awaiting Admin reconciliation');
     check(count($alertCats['studentRisk']??[])>=1,'Smart Alerts detects at-risk student with low score');
     check(in_array('ses-'.$alertUnassignedId,array_column($alertCats['unassignedSessions']??[],'id'),true),'Smart Alerts detects upcoming 48h session missing main teacher');
     check(count(array_filter($alertCats['overdueInvoices']??[],fn($x)=>str_contains((string)($x['title']??''),$alertInvCode)))===1,'Smart Alerts detects overdue unpaid invoice');
     check(count(array_filter($alertCats['attendanceAndRequests']??[],fn($x)=>str_starts_with((string)($x['id']??''),'co-')))>=1,'Smart Alerts detects forgot check-out past session');
-    check(count($staffAlerts['categories']??[])===4,'Smart Alerts works for GIAO_VU');
+    check(count($staffAlerts['categories']??[])===4 && !isset($staffAlertCats['pendingPayments']),'Smart Alerts works for GIAO_VU without Admin-only pendingPayments');
     $alertsJson=json_encode($staffAlerts,JSON_UNESCAPED_UNICODE);
     check(!str_contains($alertsJson,'donGia') && !str_contains($alertsJson,'thucNhan'),'Smart Alerts never leaks salary/rate fields');
 

@@ -124,7 +124,10 @@ final class TuitionService
     {
         $row=TuitionRepository::invoices(TuitionFilter::check(),$id)[0]??null;
         if (!$row) throw new ApiException(404,'Không tìm thấy hóa đơn.');
-        return ApiModel::map($row+['receipts'=>TuitionRepository::receipts($id)]);
+        return ApiModel::map($row+[
+            'receipts'=>TuitionRepository::receipts($id),
+            'pendingTransactions'=>TuitionRepository::pendingTransactions($id),
+        ]);
     }
 
     public static function createInvoice(array $body): array
